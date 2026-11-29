@@ -4,6 +4,7 @@ import test from "node:test";
 import { BaseLlm, InMemorySessionService } from "@google/adk";
 import { createAiChatHandler } from "../chat-api.ts";
 import { CalendarEventEndpointError } from "../../src/lib/server/calendar-event-endpoint.ts";
+import { resolveAssistantServiceConfiguration } from "../../src/lib/ai/assistant-service-config.ts";
 
 const serviceToken = "test-service-token";
 const accessToken = "test.teacher.access.token";
@@ -98,6 +99,33 @@ function createHarness() {
 
   return { handler, model, writes, sessionService };
 }
+
+test("missing Preview AI credentials return a controlled configuration error", () => {
+  const result = resolveAssistantServiceConfiguration(
+    undefined,
+    undefined,
+    "Bearer test.teacher.access.token",
+  );
+
+  assert.deepEqual(result, {
+    ok: false,
+    error: {
+      code: "configuration_error",
+      message: "Teacher Desk AI is not configured.",
+    },
+  });
+});
+
+test("AI configuration rejects non-HTTPS endpoints instead of falling back", () => {
+  const result = resolveAssistantServiceConfiguration(
+    "http://ai.example.test",
+    "preview-only-token",
+    "Bearer test.teacher.access.token",
+  );
+
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.error.code, "configuration_error");
+});
 
 function makeRequest(body, token = accessToken, includeServiceToken = true) {
   const headers = { "content-type": "application/json" };

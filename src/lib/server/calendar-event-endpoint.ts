@@ -30,6 +30,7 @@ export type AuthenticatedCalendarRequest = {
 export type CalendarEventEndpointDependencies = {
   authenticate: (request: Request) => Promise<AuthenticatedCalendarRequest>;
   createRepository: (context: AuthenticatedCalendarRequest) => CalendarEventRepository;
+  isWriteEnabled?: () => boolean;
 };
 
 export type CalendarEventEnvironment = {
@@ -194,6 +195,13 @@ export function createCalendarEventPostHandler(
   return async (request) => {
     if (request.method !== "POST") {
       return jsonError(405, "method_not_allowed", "Use POST to create a calendar event.");
+    }
+    if (dependencies.isWriteEnabled?.() === false) {
+      return jsonError(
+        403,
+        "calendar_writes_disabled",
+        "Calendar event creation is disabled for this Preview.",
+      );
     }
 
     try {

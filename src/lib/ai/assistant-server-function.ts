@@ -8,22 +8,10 @@ import {
   assistantTurnResponseSchema,
   type AssistantActionResult,
 } from "./assistant-contracts";
+import { resolveAssistantServiceConfiguration } from "./assistant-service-config";
 
 function errorResult(code: string, message: string): AssistantActionResult {
   return { ok: false, error: { code, message } };
-}
-
-function getServiceEndpoint(value: string | undefined): URL | undefined {
-  if (!value) return undefined;
-  try {
-    const url = new URL("/api/chat", value);
-    const isLocalHttp =
-      url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
-    if (url.protocol !== "https:" && !isLocalHttp) return undefined;
-    return url;
-  } catch {
-    return undefined;
-  }
 }
 
 export const sendTeacherAssistantTurn = createServerFn({ method: "POST" })
@@ -32,20 +20,21 @@ export const sendTeacherAssistantTurn = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<AssistantActionResult> => {
     const request = getRequest();
     const authorization = request.headers.get("authorization");
-    const serviceToken = env.TEACHERHUB_AI_SERVICE_TOKEN;
-    const serviceEndpoint = getServiceEndpoint(env.TEACHERHUB_AI_SERVICE_URL);
-    if (!authorization || !serviceToken || !serviceEndpoint) {
-      return errorResult("configuration_error", "Teacher Desk AI is not configured.");
-    }
+    const serviceConfig = resolveAssistantServiceConfiguration(
+      env.TEACHERHUB_AI_SERVICE_URL,
+      env.TEACHERHUB_AI_SERVICE_TOKEN,
+      authorization,
+    );
+    if (!serviceConfig.ok) return serviceConfig;
 
     let response: Response;
     try {
-      response = await fetch(serviceEndpoint, {
+      response = await fetch(serviceConfig.endpoint, {
         method: "POST",
         headers: {
-          authorization,
+          authorization: serviceConfig.authorization,
           "content-type": "application/json",
-          "x-teacherhub-ai-service-token": serviceToken,
+          "x-teacherhub-ai-service-token": serviceConfig.serviceToken,
         },
         body: JSON.stringify(data),
         signal: AbortSignal.timeout(120_000),

@@ -36,9 +36,11 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useClasses, useEvents, useInsert, useRemove, useSubjects, useUpdate } from "@/lib/data";
 import { formatDate, titleCase } from "@/lib/format";
+import { getCalendarWritesDisabled } from "@/lib/preview-safety";
 import { EVENT_TYPES, type CalendarEvent } from "@/lib/types";
 
 export const Route = createFileRoute("/_authenticated/calendar")({
+  loader: () => getCalendarWritesDisabled(),
   validateSearch: z.object({ date: z.string().optional() }),
   head: () => ({
     meta: [
@@ -56,6 +58,7 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 function CalendarPage() {
   const { date } = Route.useSearch();
+  const calendarWritesDisabled = Route.useLoaderData();
   const events = useEvents();
   const classes = useClasses();
   const subjects = useSubjects();
@@ -115,6 +118,7 @@ function CalendarPage() {
   };
 
   const openNew = (date?: string) => {
+    if (calendarWritesDisabled) return;
     setEditing(null);
     setForm({
       title: "",
@@ -129,6 +133,7 @@ function CalendarPage() {
   };
 
   const openEdit = (e: CalendarEvent) => {
+    if (calendarWritesDisabled) return;
     setEditing(e);
     setForm({
       title: e.title,
@@ -143,6 +148,7 @@ function CalendarPage() {
   };
 
   const save = async () => {
+    if (calendarWritesDisabled) return;
     if (!form.title.trim()) {
       toast.error("A title is required.");
       return;
@@ -173,6 +179,7 @@ function CalendarPage() {
   };
 
   const del = async (e: CalendarEvent) => {
+    if (calendarWritesDisabled) return;
     if (!window.confirm(`Delete "${e.title}"?`)) return;
     await remove.mutateAsync(e.id);
     toast.success("Event deleted.");
@@ -199,11 +206,17 @@ function CalendarPage() {
     <div>
       <PageHeader
         title="Calendar"
-        description="Sessions, quizzes, tests, exams and other events."
+        description={
+          calendarWritesDisabled
+            ? "Preview is read-only. Calendar events cannot be changed."
+            : "Sessions, quizzes, tests, exams and other events."
+        }
         actions={
-          <Button onClick={() => openNew()}>
-            <Plus className="size-4" /> New event
-          </Button>
+          calendarWritesDisabled ? undefined : (
+            <Button onClick={() => openNew()}>
+              <Plus className="size-4" /> New event
+            </Button>
+          )
         }
       />
 
@@ -264,7 +277,7 @@ function CalendarPage() {
                   setCursor(new Date(`${day}T00:00:00`));
                   setView("day");
                 }}
-                onDoubleClick={() => day && openNew(day)}
+                onDoubleClick={() => !calendarWritesDisabled && day && openNew(day)}
               >
                 {day ? (
                   <>
@@ -275,15 +288,24 @@ function CalendarPage() {
                       {all
                         .filter((e) => e.event_date === day)
                         .slice(0, 3)
-                        .map((e) => (
-                          <button
-                            key={e.id}
-                            onClick={() => openEdit(e)}
-                            className="block w-full truncate rounded bg-secondary px-1.5 py-0.5 text-left text-xs text-secondary-foreground hover:bg-accent"
-                          >
-                            {e.title}
-                          </button>
-                        ))}
+                        .map((e) =>
+                          calendarWritesDisabled ? (
+                            <span
+                              key={e.id}
+                              className="block w-full truncate rounded bg-secondary px-1.5 py-0.5 text-xs text-secondary-foreground"
+                            >
+                              {e.title}
+                            </span>
+                          ) : (
+                            <button
+                              key={e.id}
+                              onClick={() => openEdit(e)}
+                              className="block w-full truncate rounded bg-secondary px-1.5 py-0.5 text-left text-xs text-secondary-foreground hover:bg-accent"
+                            >
+                              {e.title}
+                            </button>
+                          ),
+                        )}
                     </div>
                   </>
                 ) : null}
@@ -295,8 +317,16 @@ function CalendarPage() {
         <EmptyState
           icon={CalendarDays}
           title="No events in this range"
-          description="Create an event to fill your teaching calendar."
-          action={<Button onClick={() => openNew()}>New event</Button>}
+          description={
+            calendarWritesDisabled
+              ? "No events are available in this range."
+              : "Create an event to fill your teaching calendar."
+          }
+          action={
+            calendarWritesDisabled ? undefined : (
+              <Button onClick={() => openNew()}>New event</Button>
+            )
+          }
         />
       ) : (
         <div className="space-y-2">
@@ -316,112 +346,118 @@ function CalendarPage() {
               <Badge variant="outline">
                 {classes.data?.find((c) => c.id === e.class_id)?.name ?? "All classes"}
               </Badge>
-              <Button variant="ghost" size="icon" onClick={() => openEdit(e)}>
-                <Pencil className="size-4" />
-              </Button>
-              <Button variant="ghost" size="icon" onClick={() => del(e)}>
-                <Trash2 className="size-4" />
-              </Button>
+              {calendarWritesDisabled ? null : (
+                <>
+                  <Button variant="ghost" size="icon" onClick={() => openEdit(e)}>
+                    <Pencil className="size-4" />
+                  </Button>
+                  <Button variant="ghost" size="icon" onClick={() => del(e)}>
+                    <Trash2 className="size-4" />
+                  </Button>
+                </>
+              )}
             </div>
           ))}
         </div>
       )}
 
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>{editing ? "Edit event" : "New event"}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <Label>Title</Label>
-              <Input
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-              />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-3">
+      {calendarWritesDisabled ? null : (
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent className="sm:max-w-xl">
+            <DialogHeader>
+              <DialogTitle>{editing ? "Edit event" : "New event"}</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
               <div className="space-y-1.5">
-                <Label>Date</Label>
+                <Label>Title</Label>
                 <Input
-                  type="date"
-                  value={form.event_date}
-                  onChange={(e) => setForm({ ...form, event_date: e.target.value })}
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
                 />
               </div>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label>Date</Label>
+                  <Input
+                    type="date"
+                    value={form.event_date}
+                    onChange={(e) => setForm({ ...form, event_date: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Start</Label>
+                  <Input
+                    type="time"
+                    value={form.start_time}
+                    onChange={(e) => setForm({ ...form, start_time: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>End</Label>
+                  <Input
+                    type="time"
+                    value={form.end_time}
+                    onChange={(e) => setForm({ ...form, end_time: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Class</Label>
+                  <Select
+                    value={form.class_id}
+                    onValueChange={(v) => setForm({ ...form, class_id: v })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>All classes</SelectItem>
+                      {(classes.data ?? []).map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Event type</Label>
+                  <Select
+                    value={form.event_type}
+                    onValueChange={(v) => setForm({ ...form, event_type: v })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {EVENT_TYPES.map((t) => (
+                        <SelectItem key={t} value={t}>
+                          {titleCase(t)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
               <div className="space-y-1.5">
-                <Label>Start</Label>
-                <Input
-                  type="time"
-                  value={form.start_time}
-                  onChange={(e) => setForm({ ...form, start_time: e.target.value })}
+                <Label>Description</Label>
+                <Textarea
+                  rows={2}
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label>End</Label>
-                <Input
-                  type="time"
-                  value={form.end_time}
-                  onChange={(e) => setForm({ ...form, end_time: e.target.value })}
-                />
-              </div>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label>Class</Label>
-                <Select
-                  value={form.class_id}
-                  onValueChange={(v) => setForm({ ...form, class_id: v })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE}>All classes</SelectItem>
-                    {(classes.data ?? []).map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Event type</Label>
-                <Select
-                  value={form.event_type}
-                  onValueChange={(v) => setForm({ ...form, event_type: v })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {EVENT_TYPES.map((t) => (
-                      <SelectItem key={t} value={t}>
-                        {titleCase(t)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Description</Label>
-              <Textarea
-                rows={2}
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={save}>Save</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={save}>Save</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

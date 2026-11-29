@@ -8,6 +8,7 @@ import {
 } from "@/lib/server/calendar-event-endpoint";
 
 const handleCalendarEventPost = createCalendarEventPostHandler({
+  isWriteEnabled: () => env.TEACHERHUB_PREVIEW_DISABLE_CALENDAR_WRITES !== "true",
   authenticate: (request) => authenticateCalendarRequest(request, env),
   createRepository: createSupabaseCalendarEventRepository,
 });
