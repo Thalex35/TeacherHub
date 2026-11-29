@@ -25,8 +25,9 @@ function eventInput(overrides = {}) {
   };
 }
 
-function createHarness({ classes = activeClasses } = {}) {
+function createHarness({ classes = activeClasses, calendarWritesEnabled = true } = {}) {
   const calendarEvents = [];
+  let authenticateCalls = 0;
   const repository = {
     async listAccessibleActiveClasses() {
       return classes;
@@ -46,7 +47,9 @@ function createHarness({ classes = activeClasses } = {}) {
   };
 
   const handler = createCalendarEventPostHandler({
+    isWriteEnabled: () => calendarWritesEnabled,
     async authenticate(request) {
+      authenticateCalls += 1;
       const authorization = request.headers.get("authorization");
       if (authorization === "Bearer unapproved-token") {
         throw new CalendarEventEndpointError(
@@ -69,7 +72,14 @@ function createHarness({ classes = activeClasses } = {}) {
     },
   });
 
-  return { handler, repository, calendarEvents };
+  return {
+    handler,
+    repository,
+    calendarEvents,
+    get authenticateCalls() {
+      return authenticateCalls;
+    },
+  };
 }
 
 function post(
@@ -165,6 +175,15 @@ test("rejects ambiguous class names without a distinguishing section", async () 
 test("rejects unauthenticated teachers without writing", async () => {
   const { handler, calendarEvents } = createHarness();
   await assertError(post(handler, eventInput(), null), 401, "unauthorized");
+  assert.equal(calendarEvents.length, 0);
+});
+
+test("Preview calendar-write guard rejects before authentication or database access", async () => {
+  const { handler, calendarEvents, authenticateCalls } = createHarness({
+    calendarWritesEnabled: false,
+  });
+  await assertError(post(handler, eventInput()), 403, "calendar_writes_disabled");
+  assert.equal(authenticateCalls, 0);
   assert.equal(calendarEvents.length, 0);
 });
 
