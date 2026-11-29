@@ -4,8 +4,13 @@ import { fileURLToPath } from "node:url";
 import { defineConfig as defineLovableConfig } from "@lovable.dev/vite-tanstack-config";
 
 const isElectronBuild = Boolean(process.env["ELECTRON_BUILD"]);
+const isVercelBuild = Boolean(process.env["VERCEL"]);
 const lovableConfig = defineLovableConfig({
-  nitro: isElectronBuild ? { preset: "node-server" } : false,
+  nitro: isElectronBuild
+    ? { preset: "node-server" }
+    : isVercelBuild
+      ? { preset: "vercel" }
+      : false,
   tanstackStart: {
     server: { entry: "server" },
   },
@@ -13,7 +18,7 @@ const lovableConfig = defineLovableConfig({
 
 export default defineViteConfig(async (environment) => {
   const config = await lovableConfig(environment);
-  if (isElectronBuild) {
+  if (isElectronBuild || isVercelBuild) {
     return {
       ...config,
       resolve: {
