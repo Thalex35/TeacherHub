@@ -4,11 +4,15 @@ The ADK agent runs as an independent Node service. The Teacher Desk app calls it
 
 ## Railway deployment
 
-Create a Railway service for this repository and set its **Root Directory** to `/teacherhub-ai`. Configure:
+Create a Railway service for this repository and set its **Root Directory** to `/`.
+The AI service imports shared authentication and calendar code from the repository's
+`src/` directory, so Railway must include the repository root in its deployment.
+The root `railway.json` installs and runs the service package from `teacherhub-ai/`.
+Configure:
 
-- **Builder:** Nixpacks (Railway's Node.js builder).
-- **Build command:** `npm run typecheck` (Railway installs dependencies from `package-lock.json`).
-- **Start command:** `npm run start:service`.
+- **Builder:** Railpack (Railway's default builder).
+- **Build command:** `cd teacherhub-ai && npm ci && npm run typecheck`.
+- **Start command:** `cd teacherhub-ai && npm run start:service`.
 - **Healthcheck path:** `/health`.
 - **Node.js:** `>=22.18.0`, as declared in `package.json`.
 - **Replicas:** one service instance. ADK sessions and pending confirmations are held in memory and will not survive restarts or be shared across replicas.
