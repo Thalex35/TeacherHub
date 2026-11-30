@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { OnboardingGuide } from "@/components/onboarding-guide";
+import { TeacherAssistantProvider } from "@/components/teacher-assistant-provider";
 import { supabase } from "@/integrations/supabase/client";
 import { getAccountProfile, recordActivity } from "@/lib/account";
 
@@ -56,9 +57,11 @@ function AuthenticatedLayout() {
 
   return (
     <>
-      <AppShell>
-        <Outlet />
-      </AppShell>
+      <TeacherAssistantProvider>
+        <AppShell>
+          <Outlet />
+        </AppShell>
+      </TeacherAssistantProvider>
       {showGuide ? <OnboardingGuide onComplete={() => setShowGuide(false)} /> : null}
     </>
   );

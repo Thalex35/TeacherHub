@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   BookOpen,
   CalendarDays,
@@ -22,6 +22,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { EventNotifications } from "@/components/event-notifications";
+import { FloatingTeacherAssistant } from "@/components/teacher-assistant-ui";
 import { supabase } from "@/integrations/supabase/client";
 import { useSettings } from "@/lib/data";
 import { getAccountProfile } from "@/lib/account";
@@ -55,7 +56,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [profileName, setProfileName] = useState("");
   const { data: settings } = useSettings();
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const { t } = useLanguage();
+  const isAssistantWorkspace = pathname === "/ai-assistant";
 
   useEffect(() => {
     const theme = localStorage.getItem("teacherhub-user-theme");
@@ -70,6 +73,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       setProfileName(profile?.full_name ?? "");
     });
   }, []);
+
+  if (isAssistantWorkspace) {
+    return (
+      <div className="min-h-dvh bg-background">
+        <div className="h-dvh">{children}</div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -212,6 +223,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
+      <FloatingTeacherAssistant />
     </div>
   );
 }
