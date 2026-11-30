@@ -6,6 +6,8 @@ const sessionIdSchema = z
   .max(128)
   .regex(/^[A-Za-z0-9._:-]+$/);
 
+const themeSchema = z.enum(["light", "dark", "system"]);
+
 export const assistantTurnInputSchema = z.union([
   z
     .object({
@@ -44,6 +46,7 @@ export const assistantTurnResponseSchema = z
           interruptId: z.string(),
           toolName: z.string(),
           message: z.string(),
+          theme: themeSchema.optional(),
           event: z
             .object({
               title: z.string(),
@@ -70,6 +73,16 @@ export const assistantTurnResponseSchema = z
           description: z.string().nullable(),
           event_type: z.string(),
         }),
+      )
+      .optional(),
+    clientActions: z
+      .array(
+        z
+          .object({
+            type: z.literal("set_theme"),
+            theme: themeSchema,
+          })
+          .strict(),
       )
       .optional(),
     warning: z.string().optional(),

@@ -81,8 +81,17 @@ type PendingConfirmation = {
   interruptId: string;
   toolName: string;
   message: string;
+  theme?: "light" | "dark" | "system";
   event?: z.infer<typeof eventPreviewSchema>;
 };
+
+const themePreviewSchema = z.enum(["light", "dark", "system"]);
+const clientActionSchema = z
+  .object({
+    type: z.literal("set_theme"),
+    theme: themePreviewSchema,
+  })
+  .strict();
 
 const eventPreviewSchema = z
   .object({
@@ -160,10 +169,12 @@ function getPendingConfirmations(events: Event[]): PendingConfirmation[] {
           ? (request.payload as Record<string, unknown>)
           : undefined;
       const parsedEvent = payload ? eventPreviewSchema.safeParse(payload["event"]) : undefined;
+      const parsedTheme = payload ? themePreviewSchema.safeParse(payload["theme"]) : undefined;
       return {
         interruptId: request.interruptId,
         toolName: request.toolName ?? "",
         message: request.message ?? "The assistant is requesting confirmation.",
+        ...(parsedTheme?.success ? { theme: parsedTheme.data } : {}),
         ...(parsedEvent?.success ? { event: parsedEvent.data } : {}),
       };
     });
@@ -196,6 +207,27 @@ function getCreatedEvents(events: Event[], afterEventCount: number): CreatedEven
     }
   }
   return [...created.values()];
+}
+
+function getClientActions(events: Event[], afterEventCount: number) {
+  const actions: { type: "set_theme"; theme: "light" | "dark" | "system" }[] = [];
+  for (const event of events.slice(afterEventCount)) {
+    for (const part of event.content?.parts ?? []) {
+      const response = part.functionResponse;
+      if (
+        response?.name !== "set_theme" ||
+        typeof response.response !== "object" ||
+        response.response === null
+      ) {
+        continue;
+      }
+      const action = (response.response as Record<string, unknown>)["clientAction"];
+      if (typeof action !== "object" || action === null || Array.isArray(action)) continue;
+      const parsedAction = clientActionSchema.safeParse(action);
+      if (parsedAction.success) actions.push(parsedAction.data);
+    }
+  }
+  return actions;
 }
 
 function withLock<T>(
@@ -359,7 +391,7 @@ export function createAiChatHandler(
         if (pending.length > 0) {
           return Response.json(
             {
-              error: "Resolve the pending event confirmation before sending another message.",
+              error: "Resolve the pending change confirmation before sending another message.",
               code: "confirmation_pending",
               sessionId: session.id,
               messages: getTranscript(currentSession.events),
@@ -372,11 +404,12 @@ export function createAiChatHandler(
         newMessage = { role: "user", parts: [{ text: input.message }] };
       } else {
         const confirmation = pending.find(
-          (request) =>
-            request.interruptId === input.confirmation.interruptId &&
-            request.toolName === "create_calendar_event",
+          (request) => request.interruptId === input.confirmation.interruptId,
         );
-        if (!confirmation) {
+        if (
+          !confirmation ||
+          !["create_calendar_event", "set_theme"].includes(confirmation.toolName)
+        ) {
           return jsonError(
             409,
             "confirmation_not_pending",
@@ -444,11 +477,13 @@ export function createAiChatHandler(
       }
 
       const createdEvents = getCreatedEvents(updatedSession.events, eventCountBeforeTurn);
+      const clientActions = getClientActions(updatedSession.events, eventCountBeforeTurn);
       const response = {
         sessionId: session.id,
         messages: getTranscript(updatedSession.events),
         pendingConfirmations: getPendingConfirmations(updatedSession.events),
         createdEvents,
+        clientActions,
         ...(runError
           ? {
               warning:

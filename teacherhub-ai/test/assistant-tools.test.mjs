@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { BaseLlm, InMemorySessionService } from "@google/adk";
+import { createAiChatHandler } from "../chat-api.ts";
+
+const serviceToken = "test-service-token";
+const accessToken = "test.teacher.access.token";
+
+class ToolCallingModel extends BaseLlm {
+  constructor(toolName, args, finalText) {
+    super({ model: "teacherhub-tool-test" });
+    this.toolName = toolName;
+    this.args = args;
+    this.finalText = finalText;
+    this.calls = 0;
+  }
+
+  async *generateContentAsync() {
+    this.calls += 1;
+    if (this.calls === 1) {
+      yield {
+        content: {
+          role: "model",
+          parts: [
+            {
+              functionCall: {
+                id: `${this.toolName}-call-1`,
+                name: this.toolName,
+                args: this.args,
+              },
+            },
+          ],
+        },
+        turnComplete: true,
+      };
+      return;
+    }
+
+    yield {
+      content: { role: "model", parts: [{ text: this.finalText }] },
+      turnComplete: true,
+    };
+  }
+
+  async connect() {
+    throw new Error("The test model does not support live connections.");
+  }
+}
+
+function createRequest(body) {
+  return new Request("https://ai.test/api/chat", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${accessToken}`,
+      "content-type": "application/json",
+      "x-teacherhub-ai-service-token": serviceToken,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+function createHarness({ model, fetchImplementation }) {
+  return createAiChatHandler({
+    authenticate: async () => ({ userId: "teacher-user-1", accessToken }),
+    sessionService: new InMemorySessionService(),
+    serviceToken,
+    teacherHubBaseUrl: "https://teacherhub.test",
+    model,
+    fetchImplementation,
+    now: () => Date.now(),
+  });
+}
+
+test("the assistant reads authenticated curriculum context before answering", async () => {
+  const model = new ToolCallingModel(
+    "read_teacherhub_data",
+    { resource: "curriculum", className: "Grade 7", section: "A" },
+    "Here is a lesson based on your curriculum.",
+  );
+  const requests = [];
+  const handler = createHarness({
+    model,
+    fetchImplementation: async (url, init) => {
+      requests.push({ url: String(url), init });
+      return Response.json({
+        resource: "curriculum",
+        data: { units: [{ title: "Fractions" }], lessons: [] },
+      });
+    },
+  });
+
+  const response = await handler(createRequest({ message: "Use my curriculum to plan a lesson." }));
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(requests.length, 1);
+  assert.equal(
+    requests[0].url,
+    "https://teacherhub.test/api/ai/teacher-data?resource=curriculum&className=Grade+7&section=A",
+  );
+  assert.equal(requests[0].init.headers.authorization, `Bearer ${accessToken}`);
+  assert.match(body.messages.at(-1).text, /based on your curriculum/);
+});
+
+test("theme changes pause for approval and only return an action after confirmation", async () => {
+  const model = new ToolCallingModel("set_theme", { theme: "dark" }, "Your display theme is dark.");
+  const handler = createHarness({
+    model,
+    fetchImplementation: async () => {
+      throw new Error("Theme changes must not call a server endpoint.");
+    },
+  });
+
+  const pendingResponse = await handler(createRequest({ message: "Set my theme to dark." }));
+  const pending = await pendingResponse.json();
+  assert.equal(pendingResponse.status, 200);
+  assert.equal(pending.pendingConfirmations.length, 1);
+  assert.equal(pending.pendingConfirmations[0].toolName, "set_theme");
+  assert.equal(pending.pendingConfirmations[0].theme, "dark");
+  assert.deepEqual(pending.clientActions, []);
+
+  const confirmedResponse = await handler(
+    createRequest({
+      sessionId: pending.sessionId,
+      confirmation: {
+        interruptId: pending.pendingConfirmations[0].interruptId,
+        confirmed: true,
+      },
+    }),
+  );
+  const confirmed = await confirmedResponse.json();
+
+  assert.equal(confirmedResponse.status, 200);
+  assert.deepEqual(confirmed.clientActions, [{ type: "set_theme", theme: "dark" }]);
+  assert.equal(confirmed.pendingConfirmations.length, 0);
+});
+
+test("declining a theme change does not return a browser action", async () => {
+  const model = new ToolCallingModel("set_theme", { theme: "dark" }, "No theme change was made.");
+  const handler = createHarness({
+    model,
+    fetchImplementation: async () => {
+      throw new Error("Theme changes must not call a server endpoint.");
+    },
+  });
+
+  const pendingResponse = await handler(createRequest({ message: "Set my theme to dark." }));
+  const pending = await pendingResponse.json();
+  const declinedResponse = await handler(
+    createRequest({
+      sessionId: pending.sessionId,
+      confirmation: {
+        interruptId: pending.pendingConfirmations[0].interruptId,
+        confirmed: false,
+      },
+    }),
+  );
+  const declined = await declinedResponse.json();
+
+  assert.equal(declinedResponse.status, 200);
+  assert.deepEqual(declined.clientActions, []);
+});

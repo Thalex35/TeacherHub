@@ -43,6 +43,7 @@ import { Route as AuthenticatedStudentsStudentIdRouteImport } from './routes/_au
 import { Route as AdminUsersIndexRouteImport } from './routes/admin.users.index'
 import { Route as AdminUsersUserIdRouteImport } from './routes/admin.users.$userId'
 import { Route as ApiAiCalendarEventsRouteImport } from './routes/api.ai.calendar-events'
+import { Route as ApiAiTeacherDataRouteImport } from './routes/api.ai.teacher-data'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -219,6 +220,11 @@ const ApiAiCalendarEventsRoute = ApiAiCalendarEventsRouteImport.update({
   path: '/api/ai/calendar-events',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAiTeacherDataRoute = ApiAiTeacherDataRouteImport.update({
+  id: '/api/ai/teacher-data',
+  path: '/api/ai/teacher-data',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -253,6 +259,7 @@ export interface FileRoutesByFullPath {
   '/students/$studentId': typeof AuthenticatedStudentsStudentIdRoute
   '/admin/users/$userId': typeof AdminUsersUserIdRoute
   '/api/ai/calendar-events': typeof ApiAiCalendarEventsRoute
+  '/api/ai/teacher-data': typeof ApiAiTeacherDataRoute
   '/admin/users/': typeof AdminUsersIndexRoute
 }
 export interface FileRoutesByTo {
@@ -286,6 +293,7 @@ export interface FileRoutesByTo {
   '/students/$studentId': typeof AuthenticatedStudentsStudentIdRoute
   '/admin/users/$userId': typeof AdminUsersUserIdRoute
   '/api/ai/calendar-events': typeof ApiAiCalendarEventsRoute
+  '/api/ai/teacher-data': typeof ApiAiTeacherDataRoute
   '/admin/users': typeof AdminUsersIndexRoute
 }
 export interface FileRoutesById {
@@ -323,6 +331,7 @@ export interface FileRoutesById {
   '/_authenticated/students/$studentId': typeof AuthenticatedStudentsStudentIdRoute
   '/admin/users/$userId': typeof AdminUsersUserIdRoute
   '/api/ai/calendar-events': typeof ApiAiCalendarEventsRoute
+  '/api/ai/teacher-data': typeof ApiAiTeacherDataRoute
   '/admin/users/': typeof AdminUsersIndexRoute
 }
 export interface FileRouteTypes {
@@ -360,6 +369,7 @@ export interface FileRouteTypes {
     | '/students/$studentId'
     | '/admin/users/$userId'
     | '/api/ai/calendar-events'
+    | '/api/ai/teacher-data'
     | '/admin/users/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -393,6 +403,7 @@ export interface FileRouteTypes {
     | '/students/$studentId'
     | '/admin/users/$userId'
     | '/api/ai/calendar-events'
+    | '/api/ai/teacher-data'
     | '/admin/users'
   id:
     | '__root__'
@@ -429,6 +440,7 @@ export interface FileRouteTypes {
     | '/_authenticated/students/$studentId'
     | '/admin/users/$userId'
     | '/api/ai/calendar-events'
+    | '/api/ai/teacher-data'
     | '/admin/users/'
   fileRoutesById: FileRoutesById
 }
@@ -441,6 +453,7 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   TermsRoute: typeof TermsRoute
   ApiAiCalendarEventsRoute: typeof ApiAiCalendarEventsRoute
+  ApiAiTeacherDataRoute: typeof ApiAiTeacherDataRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -683,6 +696,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAiCalendarEventsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/ai/teacher-data': {
+      id: '/api/ai/teacher-data'
+      path: '/api/ai/teacher-data'
+      fullPath: '/api/ai/teacher-data'
+      preLoaderRoute: typeof ApiAiTeacherDataRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -794,6 +814,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   TermsRoute: TermsRoute,
   ApiAiCalendarEventsRoute: ApiAiCalendarEventsRoute,
+  ApiAiTeacherDataRoute: ApiAiTeacherDataRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

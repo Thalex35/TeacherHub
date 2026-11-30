@@ -1,6 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, CalendarDays, LoaderCircle, Plus, Send, Sparkles, UserRound } from "lucide-react";
+import {
+  Bot,
+  CalendarDays,
+  LoaderCircle,
+  Palette,
+  Plus,
+  Send,
+  Sparkles,
+  UserRound,
+} from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -17,6 +26,9 @@ type ChatMessage = NonNullable<AssistantTurnResponse["messages"]>[number];
 type PendingConfirmation = NonNullable<AssistantTurnResponse["pendingConfirmations"]>[number];
 
 const examplePrompts = [
+  "How many active students do I have?",
+  "Use my curriculum to prepare a 45-minute lesson for one of my classes.",
+  "Set my TeacherHub theme to dark.",
   "Create an event for November 20 at 9:00 AM called Evaluation Informatique for Grade 7 A.",
   "Help me plan a short lesson about fractions.",
   "Suggest a classroom activity for tomorrow.",
@@ -44,6 +56,15 @@ function TeacherAssistantPage() {
     if ((response.createdEvents?.length ?? 0) > 0) {
       void queryClient.invalidateQueries({ queryKey: ["calendar_events"] });
       setStatus("The event was created and saved to your TeacherHub calendar.");
+    }
+    for (const action of response.clientActions ?? []) {
+      if (action.type !== "set_theme") continue;
+      try {
+        applyUserTheme(action.theme);
+        setStatus(`Your TeacherHub theme is now ${action.theme}.`);
+      } catch {
+        setError("The theme change was approved but could not be applied in this browser.");
+      }
     }
     if (response.warning) setError(response.warning);
   };
@@ -94,7 +115,7 @@ function TeacherAssistantPage() {
       });
       handleResult(result);
       if (result.ok && !confirmed) {
-        setStatus("The event was canceled. No calendar event was created.");
+        setStatus("The change was canceled. Nothing was changed.");
       }
     } catch (confirmationError) {
       setError(
@@ -125,7 +146,8 @@ function TeacherAssistantPage() {
             <h1 className="font-display text-2xl font-semibold">Teacher Desk AI</h1>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            Ask for teaching help or prepare an event for your TeacherHub calendar.
+            Ask about your records, use your curriculum to plan lessons, or prepare a calendar
+            event.
           </p>
         </div>
         <Button type="button" variant="outline" onClick={startNewConversation} disabled={busy}>
@@ -138,7 +160,8 @@ function TeacherAssistantPage() {
         <CardHeader className="border-b border-border bg-muted/30">
           <CardTitle className="text-base">Conversation</CardTitle>
           <CardDescription>
-            Calendar changes are only made after you review and approve the event.
+            Relevant workspace data may be sent to Google AI to answer your questions. Review and
+            approve changes before Teacher Desk AI applies them.
           </CardDescription>
         </CardHeader>
 
@@ -256,7 +279,7 @@ function TeacherAssistantPage() {
               onChange={(event) => setDraft(event.target.value)}
               placeholder={
                 pendingConfirmations.length > 0
-                  ? "Approve or cancel the pending event above to continue."
+                  ? "Approve or cancel the pending change above to continue."
                   : "Message Teacher Desk AI…"
               }
               aria-label="Message Teacher Desk AI"
@@ -301,11 +324,19 @@ function ConfirmationCard({
     <Card className="border-primary/40 bg-primary/[0.03]">
       <CardHeader>
         <div className="flex items-center gap-2">
-          <CalendarDays className="size-5 text-primary" aria-hidden="true" />
-          <CardTitle className="text-base">Review calendar event</CardTitle>
+          {event ? (
+            <CalendarDays className="size-5 text-primary" aria-hidden="true" />
+          ) : (
+            <Palette className="size-5 text-primary" aria-hidden="true" />
+          )}
+          <CardTitle className="text-base">
+            {event ? "Review calendar event" : "Review requested change"}
+          </CardTitle>
         </div>
         <CardDescription>
-          Creating this event will save it to your TeacherHub calendar.
+          {event
+            ? "Creating this event will save it to your TeacherHub calendar."
+            : "This change will only be applied after you approve it."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -343,7 +374,7 @@ function ConfirmationCard({
           </Button>
           <Button type="button" onClick={onApprove} disabled={busy}>
             {busy ? <LoaderCircle className="size-4 animate-spin" /> : null}
-            Create Event
+            {event ? "Create Event" : "Apply Change"}
           </Button>
         </div>
       </CardContent>
@@ -368,4 +399,12 @@ function formatEventTime(value: string): string {
   if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return value;
   const hour12 = ((hours + 11) % 12) + 1;
   return `${hour12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}`;
+}
+
+function applyUserTheme(theme: "light" | "dark" | "system"): void {
+  localStorage.setItem("teacherhub-user-theme", theme);
+  const dark =
+    theme === "dark" ||
+    (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.classList.toggle("dark", dark);
 }
