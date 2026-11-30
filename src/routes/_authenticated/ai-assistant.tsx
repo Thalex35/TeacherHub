@@ -10,7 +10,9 @@ import {
   Sparkles,
   UserRound,
 } from "lucide-react";
+import ReactMarkdown from "react-markdown";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import remarkGfm from "remark-gfm";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -229,7 +231,84 @@ function TeacherAssistantPage() {
                         </>
                       )}
                     </p>
-                    <p className="whitespace-pre-wrap break-words">{message.text}</p>
+                    <div className="max-w-none break-words leading-6">
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={{
+                          p: ({ children }) => (
+                            <p className="my-3 whitespace-pre-wrap first:mt-0 last:mb-0">
+                              {children}
+                            </p>
+                          ),
+                          h1: ({ children }) => (
+                            <h1 className="mb-2 mt-4 text-lg font-semibold first:mt-0">
+                              {children}
+                            </h1>
+                          ),
+                          h2: ({ children }) => (
+                            <h2 className="mb-2 mt-4 text-base font-semibold first:mt-0">
+                              {children}
+                            </h2>
+                          ),
+                          h3: ({ children }) => (
+                            <h3 className="mb-1.5 mt-3 text-sm font-semibold first:mt-0">
+                              {children}
+                            </h3>
+                          ),
+                          ul: ({ children }) => (
+                            <ul className="my-3 list-disc space-y-1 pl-6">{children}</ul>
+                          ),
+                          ol: ({ children }) => (
+                            <ol className="my-3 list-decimal space-y-1 pl-6">{children}</ol>
+                          ),
+                          li: ({ children }) => <li className="pl-1">{children}</li>,
+                          strong: ({ children }) => (
+                            <strong className="font-semibold">{children}</strong>
+                          ),
+                          blockquote: ({ children }) => (
+                            <blockquote className="my-3 border-l-2 border-primary/40 pl-4 text-muted-foreground">
+                              {children}
+                            </blockquote>
+                          ),
+                          a: ({ href, children }) => (
+                            <a
+                              href={href}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-primary underline underline-offset-2"
+                            >
+                              {children}
+                            </a>
+                          ),
+                          pre: ({ children }) => (
+                            <pre className="my-3 overflow-x-auto rounded-md bg-background/80 p-3 text-xs leading-5">
+                              {children}
+                            </pre>
+                          ),
+                          code: ({ children }) => (
+                            <code className="rounded bg-background/60 px-1 py-0.5 font-mono text-[0.9em]">
+                              {children}
+                            </code>
+                          ),
+                          table: ({ children }) => (
+                            <table className="my-3 w-full border-collapse text-left text-xs">
+                              {children}
+                            </table>
+                          ),
+                          th: ({ children }) => (
+                            <th className="border border-border px-2 py-1.5 font-semibold">
+                              {children}
+                            </th>
+                          ),
+                          td: ({ children }) => (
+                            <td className="border border-border px-2 py-1.5">{children}</td>
+                          ),
+                          hr: () => <hr className="my-4 border-border" />,
+                        }}
+                      >
+                        {message.text}
+                      </ReactMarkdown>
+                    </div>
                   </div>
                   {message.role === "user" ? (
                     <span className="mt-1 grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-secondary-foreground">

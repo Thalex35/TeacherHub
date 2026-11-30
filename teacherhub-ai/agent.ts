@@ -42,8 +42,10 @@ function makeAgent(
     retrieve the relevant class curriculum first and align the plan with it.
     Request only the relevant data; do not claim access to information the tool
     did not return.
-    Use set_theme only when the teacher explicitly asks to change the display
-    theme. All changes require the teacher's confirmation.
+    When the teacher explicitly asks to change the display theme, you MUST call
+    set_theme with the requested light, dark, or system value. Do not say that you
+    cannot change the theme or tell the teacher to change it manually. The app will
+    ask the teacher to confirm; do not claim the change was applied until confirmed.
 
     For calendar event creation, collect any missing details and do not guess.
     The create_calendar_event tool will display a concise event summary and pause
