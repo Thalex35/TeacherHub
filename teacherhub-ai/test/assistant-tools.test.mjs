@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { BaseLlm, InMemorySessionService } from "@google/adk";
 import { createAiChatHandler } from "../chat-api.ts";
+import { teacherSettingsChangeSchema } from "../../src/lib/ai/teacher-settings-contracts.ts";
 
 const serviceToken = "test-service-token";
 const accessToken = "test.teacher.access.token";
@@ -160,4 +161,94 @@ test("declining a theme change does not return a browser action", async () => {
 
   assert.equal(declinedResponse.status, 200);
   assert.deepEqual(declined.clientActions, []);
+});
+
+test("language changes pause for approval and only return an action after confirmation", async () => {
+  const model = new ToolCallingModel(
+    "set_language",
+    { language: "fr" },
+    "The interface language is now French.",
+  );
+  const handler = createHarness({
+    model,
+    fetchImplementation: async () => {
+      throw new Error("Language changes must not call a server endpoint.");
+    },
+  });
+
+  const pendingResponse = await handler(
+    createRequest({ message: "Change the language to French." }),
+  );
+  const pending = await pendingResponse.json();
+  assert.equal(pendingResponse.status, 200);
+  assert.equal(pending.pendingConfirmations[0].language, "fr");
+
+  const confirmedResponse = await handler(
+    createRequest({
+      sessionId: pending.sessionId,
+      confirmation: {
+        interruptId: pending.pendingConfirmations[0].interruptId,
+        confirmed: true,
+      },
+    }),
+  );
+  const confirmed = await confirmedResponse.json();
+
+  assert.equal(confirmedResponse.status, 200);
+  assert.deepEqual(confirmed.clientActions, [{ type: "set_language", language: "fr" }]);
+});
+
+test("settings changes pause for approval before calling the authenticated endpoint", async () => {
+  const model = new ToolCallingModel(
+    "manage_teacherhub_settings",
+    { change: { operation: "update_profile_name", full_name: "A Teacher" } },
+    "Your profile name was updated.",
+  );
+  const requests = [];
+  const handler = createHarness({
+    model,
+    fetchImplementation: async (url, init) => {
+      requests.push({ url: String(url), init });
+      return Response.json({ updated: true });
+    },
+  });
+
+  const pendingResponse = await handler(
+    createRequest({ message: "Change my profile name to A Teacher." }),
+  );
+  const pending = await pendingResponse.json();
+  assert.equal(pendingResponse.status, 200);
+  assert.equal(pending.pendingConfirmations[0].change.title, "Update your profile");
+  assert.equal(requests.length, 0);
+
+  const confirmedResponse = await handler(
+    createRequest({
+      sessionId: pending.sessionId,
+      confirmation: {
+        interruptId: pending.pendingConfirmations[0].interruptId,
+        confirmed: true,
+      },
+    }),
+  );
+  const confirmed = await confirmedResponse.json();
+
+  assert.equal(confirmedResponse.status, 200);
+  assert.equal(confirmed.dataChanged, true);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "https://teacherhub.test/api/ai/teacher-data");
+  assert.equal(requests[0].init.headers.authorization, `Bearer ${accessToken}`);
+  assert.deepEqual(JSON.parse(requests[0].init.body), {
+    operation: "update_profile_name",
+    full_name: "A Teacher",
+  });
+});
+
+test("settings contracts reject attempts to change the account role", () => {
+  const result = teacherSettingsChangeSchema.safeParse({
+    operation: "update_profile_name",
+    full_name: "A Teacher",
+    role: "admin",
+  });
+
+  assert.equal(result.success, false);
 });

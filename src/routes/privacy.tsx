@@ -57,11 +57,12 @@ function PrivacyPage() {
               curriculum-based lessons, the service retrieves relevant information from your own
               workspace and sends it with your request to Google's generative AI service to produce
               a response. This may include student names, attendance, or grades when they are
-              relevant to your question. The assistant does not receive access to other teachers'
-              workspaces. Retrieved information is included in the assistant's in-memory
-              conversation context and is cleared when that service process restarts. Do not use
-              this feature with student information unless permitted by your school and applicable
-              privacy requirements.
+              relevant to your question. Conversation history, including relevant workspace context
+              used by the assistant, is stored in protected history for your TeacherHub account so
+              you can reopen it later. It remains available until you delete it from the AI
+              Assistant page. The assistant does not receive access to other teachers' workspaces.
+              Do not use this feature with student information unless permitted by your school and
+              applicable privacy requirements.
             </p>
           </section>
 

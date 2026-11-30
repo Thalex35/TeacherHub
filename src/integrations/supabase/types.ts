@@ -8,6 +8,74 @@ export type Database = {
   };
   public: {
     Tables: {
+      teacher_ai_conversations: {
+        Row: {
+          app_name: string;
+          created_at: string;
+          id: string;
+          owner_id: string;
+          state: Json;
+          title: string;
+          updated_at: string;
+        };
+        Insert: {
+          app_name: string;
+          created_at?: string;
+          id: string;
+          owner_id?: string;
+          state?: Json;
+          title?: string;
+          updated_at?: string;
+        };
+        Update: {
+          app_name?: string;
+          created_at?: string;
+          id?: string;
+          owner_id?: string;
+          state?: Json;
+          title?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      teacher_ai_conversation_events: {
+        Row: {
+          app_name: string;
+          created_at: string;
+          event: Json;
+          event_id: string;
+          owner_id: string;
+          sequence: number;
+          session_id: string;
+        };
+        Insert: {
+          app_name: string;
+          created_at?: string;
+          event: Json;
+          event_id: string;
+          owner_id?: string;
+          sequence?: number;
+          session_id: string;
+        };
+        Update: {
+          app_name?: string;
+          created_at?: string;
+          event?: Json;
+          event_id?: string;
+          owner_id?: string;
+          sequence?: number;
+          session_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "teacher_ai_conversation_events_session_fkey";
+            columns: ["app_name", "owner_id", "session_id"];
+            isOneToOne: false;
+            referencedRelation: "teacher_ai_conversations";
+            referencedColumns: ["app_name", "owner_id", "id"];
+          },
+        ];
+      };
       quick_notes: {
         Row: {
           created_at: string;
@@ -949,7 +1017,22 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
-      [_ in never]: never;
+      append_teacher_ai_event: {
+        Args: {
+          next_app_name: string;
+          next_event: Json;
+          next_event_id: string;
+          next_session_id: string;
+          next_state: Json;
+          next_title: string;
+          next_updated_at: string;
+        };
+        Returns: undefined;
+      };
+      update_my_profile_name: {
+        Args: { next_full_name: string };
+        Returns: undefined;
+      };
     };
     Enums: {
       [_ in never]: never;
