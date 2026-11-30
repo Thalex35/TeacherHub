@@ -17,9 +17,11 @@ Configure:
 - **Start command:** `cd teacherhub-ai && npm run start:service`.
 - **Healthcheck path:** `/health`.
 - **Node.js:** `>=22.18.0`, as declared in `package.json`.
-- **Replicas:** one service instance. ADK sessions and pending confirmations are held in memory and will not survive restarts or be shared across replicas.
+- **Replicas:** one service instance. Per-session request locks are held in memory and are not shared across replicas.
 
 The server binds to `0.0.0.0` by default and listens on Railway's `PORT`. `AI_HOST` and `AI_PORT` are local-development fallbacks; `PORT` takes precedence. Production startup does not read a `.env` file.
+
+Before enabling chat history, apply `supabase/migrations/20261129200000_add_teacher_ai_conversation_history.sql` to the TeacherHub Supabase project. Conversation history and pending confirmations are stored per user and survive service restarts; users can delete conversations from the app.
 
 Set these variables in the Railway service's Variables settings:
 
@@ -43,4 +45,4 @@ Railway's generated public domain supplies HTTPS; no TLS termination or port sho
 
 The service validates required environment variables at startup and reports missing or malformed names without printing secret values. `GET /health` returns HTTP 200 when the process is running.
 
-The ADK session store is in-memory and scoped by verified Supabase user ID. Conversations and pending confirmations are lost when the AI service restarts; use a single instance until a persistent session store is configured. Authentication, confirmation/cancellation, user-scoped data reads, and idempotent calendar event creation remain enforced by the existing request flow.
+The ADK session store persists conversations and events in Supabase, scoped by verified user ID. Authentication, confirmation/cancellation, user-scoped data reads, and idempotent calendar event creation remain enforced by the existing request flow.
