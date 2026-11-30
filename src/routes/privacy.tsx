@@ -51,6 +51,21 @@ function PrivacyPage() {
           </section>
 
           <section>
+            <h2 className="text-base font-semibold text-foreground">AI assistant</h2>
+            <p>
+              When you use Teacher Desk AI to ask about your TeacherHub workspace or prepare
+              curriculum-based lessons, the service retrieves relevant information from your own
+              workspace and sends it with your request to Google's generative AI service to produce
+              a response. This may include student names, attendance, or grades when they are
+              relevant to your question. The assistant does not receive access to other teachers'
+              workspaces. Retrieved information is included in the assistant's in-memory
+              conversation context and is cleared when that service process restarts. Do not use
+              this feature with student information unless permitted by your school and applicable
+              privacy requirements.
+            </p>
+          </section>
+
+          <section>
             <h2 className="text-base font-semibold text-foreground">Data storage and security</h2>
             <p>
               We use commercially reasonable administrative, technical, and organizational measures
@@ -84,17 +99,17 @@ function PrivacyPage() {
             <h2 className="text-base font-semibold text-foreground">Retention</h2>
             <p>
               We retain data only as long as necessary for the operation of the TeacherHub service,
-              legal compliance, school administration, or support obligations. Data may be archived or
-              deleted in accordance with internal policies and applicable law.
+              legal compliance, school administration, or support obligations. Data may be archived
+              or deleted in accordance with internal policies and applicable law.
             </p>
           </section>
 
           <section>
             <h2 className="text-base font-semibold text-foreground">Changes</h2>
             <p>
-              This Privacy Policy may be updated from time to time to reflect changes in the service,
-              legal requirements, or operational practices. Continued use of TeacherHub after any
-              update indicates acceptance of the revised policy.
+              This Privacy Policy may be updated from time to time to reflect changes in the
+              service, legal requirements, or operational practices. Continued use of TeacherHub
+              after any update indicates acceptance of the revised policy.
             </p>
           </section>
         </div>

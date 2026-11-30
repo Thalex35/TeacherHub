@@ -4,6 +4,8 @@ import {
   createCalendarEventTool,
   type CalendarEventToolOptions,
 } from "./tools/create-calendar-event.ts";
+import { createReadTeacherDataTool } from "./tools/read-teacher-data.ts";
+import { createSetThemeTool } from "./tools/set-theme.ts";
 
 export type AuthenticatedAgentOptions = Required<
   Pick<CalendarEventToolOptions, "accessToken" | "teacherHubBaseUrl">
@@ -32,12 +34,33 @@ function makeAgent(
     Communicate in the language requested
     by the teacher.
 
+    For factual questions about the teacher's own TeacherHub records, use
+    read_teacherhub_data and clearly distinguish retrieved facts from suggestions.
+    Use the overview resource for exact totals; never infer exact totals from a
+    truncated list.
+    For lesson or course preparation based on the teacher's existing curriculum,
+    retrieve the relevant class curriculum first and align the plan with it.
+    Request only the relevant data; do not claim access to information the tool
+    did not return.
+    Use set_theme only when the teacher explicitly asks to change the display
+    theme. All changes require the teacher's confirmation.
+
     For calendar event creation, collect any missing details and do not guess.
     The create_calendar_event tool will display a concise event summary and pause
     for explicit teacher confirmation before sending a create request. Never claim
     that an event was created unless the tool succeeds.
   `,
-    tools: [createCalendarEventTool(options)],
+    tools: [
+      createReadTeacherDataTool({
+        accessToken: options.accessToken,
+        teacherHubBaseUrl: options.teacherHubBaseUrl,
+        ...(options.fetchImplementation
+          ? { fetchImplementation: options.fetchImplementation }
+          : {}),
+      }),
+      createSetThemeTool(),
+      createCalendarEventTool(options),
+    ],
   });
 }
 

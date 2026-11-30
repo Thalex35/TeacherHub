@@ -9,7 +9,7 @@
     "serve": "node --env-file=.env server.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "smoke": "node --env-file=.env --test test/smoke.test.mjs",
-    "test:unit": "node --test test/calendar-event-api.test.mjs test/chat-api.test.mjs test/server.test.mjs",
+    "test:unit": "node --test test/calendar-event-api.test.mjs test/chat-api.test.mjs test/assistant-tools.test.mjs test/teacher-data-endpoint.test.mjs test/server.test.mjs",
     "test": "npm run test:unit && npm run smoke"
   },
   "keywords": [],
@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@google/adk": "^2.5.0",
+    "@supabase/supabase-js": "^2.112.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {

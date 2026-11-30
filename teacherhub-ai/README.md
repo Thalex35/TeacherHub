@@ -2,6 +2,8 @@
 
 The ADK agent runs as an independent Node service. The Teacher Desk app calls it through its authenticated server function; the browser never calls this service directly or receives the Gemini API key or shared service token.
 
+The assistant can read bounded, user-scoped TeacherHub workspace data for factual questions and curriculum-based lesson planning. It can also prepare calendar events and change the user's display theme; those changes require explicit confirmation. Relevant records returned by the authenticated data endpoint are sent to Google GenAI as tool context. The app privacy policy describes this processing.
+
 ## Railway deployment
 
 Create a Railway service for this repository and set its **Root Directory** to `/`.
@@ -21,13 +23,13 @@ The server binds to `0.0.0.0` by default and listens on Railway's `PORT`. `AI_HO
 
 Set these variables in the Railway service's Variables settings:
 
-| Variable | Requirement |
-| --- | --- |
-| `GOOGLE_GENAI_API_KEY` | Google GenAI API key used by the ADK agent. |
-| `SUPABASE_URL` | TeacherHub Supabase project URL. |
-| `SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key used to verify user-scoped requests. Never use a service-role key here. |
-| `TEACHERHUB_BASE_URL` | Public HTTPS origin of the deployed TeacherHub app, used by the event tool. |
-| `TEACHERHUB_AI_SERVICE_TOKEN` | High-entropy shared secret. Keep this server-side. |
+| Variable                      | Requirement                                                                                          |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GOOGLE_GENAI_API_KEY`        | Google GenAI API key used by the ADK agent.                                                          |
+| `SUPABASE_URL`                | TeacherHub Supabase project URL.                                                                     |
+| `SUPABASE_PUBLISHABLE_KEY`    | Supabase publishable key used to verify user-scoped requests. Never use a service-role key here.     |
+| `TEACHERHUB_BASE_URL`         | Public HTTPS origin of the deployed TeacherHub app, used by the calendar and user-scoped data tools. |
+| `TEACHERHUB_AI_SERVICE_TOKEN` | High-entropy shared secret. Keep this server-side.                                                   |
 
 After deployment, set `TEACHERHUB_AI_SERVICE_URL` to the Railway service's public HTTPS origin and set the exact same `TEACHERHUB_AI_SERVICE_TOKEN` in TeacherHub's Vercel server environment. Configure the app variables for every Vercel environment where the assistant should be available. Do not expose the shared token as a `VITE_*` variable.
 
@@ -41,4 +43,4 @@ Railway's generated public domain supplies HTTPS; no TLS termination or port sho
 
 The service validates required environment variables at startup and reports missing or malformed names without printing secret values. `GET /health` returns HTTP 200 when the process is running.
 
-The ADK session store is in-memory and scoped by verified Supabase user ID. Conversations and pending confirmations are lost when the AI service restarts; use a single instance until a persistent session store is configured. Authentication, confirmation/cancellation, and idempotent calendar event creation remain enforced by the existing request flow.
+The ADK session store is in-memory and scoped by verified Supabase user ID. Conversations and pending confirmations are lost when the AI service restarts; use a single instance until a persistent session store is configured. Authentication, confirmation/cancellation, user-scoped data reads, and idempotent calendar event creation remain enforced by the existing request flow.
