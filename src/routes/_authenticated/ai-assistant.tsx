@@ -3,22 +3,36 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   Bot,
   CalendarDays,
+  History,
+  Languages,
   LoaderCircle,
   Palette,
   Plus,
   Send,
+  Settings2,
   Sparkles,
+  Trash2,
   UserRound,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import remarkGfm from "remark-gfm";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { sendTeacherAssistantTurn } from "@/lib/ai/assistant-server-function";
-import type { AssistantActionResult, AssistantTurnResponse } from "@/lib/ai/assistant-contracts";
+import {
+  deleteTeacherAssistantSession,
+  listTeacherAssistantSessions,
+  loadTeacherAssistantSession,
+  sendTeacherAssistantTurn,
+} from "@/lib/ai/assistant-server-function";
+import type {
+  AssistantActionResult,
+  AssistantSessionSummary,
+  AssistantTurnResponse,
+} from "@/lib/ai/assistant-contracts";
+import { setLanguage } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/ai-assistant")({
   component: TeacherAssistantPage,
@@ -26,6 +40,7 @@ export const Route = createFileRoute("/_authenticated/ai-assistant")({
 
 type ChatMessage = NonNullable<AssistantTurnResponse["messages"]>[number];
 type PendingConfirmation = NonNullable<AssistantTurnResponse["pendingConfirmations"]>[number];
+const HISTORY_PAGE_SIZE = 30;
 
 const examplePrompts = [
   "How many active students do I have?",
@@ -40,12 +55,48 @@ function TeacherAssistantPage() {
   const queryClient = useQueryClient();
   const [sessionId, setSessionId] = useState<string>();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [sessions, setSessions] = useState<AssistantSessionSummary[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyMoreLoading, setHistoryMoreLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [deletingSessionId, setDeletingSessionId] = useState<string>();
   const [pendingConfirmations, setPendingConfirmations] = useState<PendingConfirmation[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const endOfMessages = useRef<HTMLDivElement>(null);
+  const messageForm = useRef<HTMLFormElement>(null);
+
+  const refreshHistory = useCallback(async (offset = 0) => {
+    if (offset === 0) setHistoryLoading(true);
+    else setHistoryMoreLoading(true);
+    setHistoryError("");
+    try {
+      const result = await listTeacherAssistantSessions({
+        data: { offset, limit: HISTORY_PAGE_SIZE },
+      });
+      if (!result.ok) throw new Error(result.error.message);
+      setSessions((current) =>
+        offset === 0 ? result.data.sessions : [...current, ...result.data.sessions],
+      );
+      setHistoryTotal(result.data.totalItems);
+    } catch (historyLoadError) {
+      setHistoryError(
+        historyLoadError instanceof Error
+          ? historyLoadError.message
+          : "Conversation history could not be loaded.",
+      );
+    } finally {
+      if (offset === 0) setHistoryLoading(false);
+      else setHistoryMoreLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshHistory();
+  }, [refreshHistory]);
 
   useEffect(() => {
     endOfMessages.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -59,22 +110,30 @@ function TeacherAssistantPage() {
       void queryClient.invalidateQueries({ queryKey: ["calendar_events"] });
       setStatus("The event was created and saved to your TeacherHub calendar.");
     }
+    if (response.dataChanged) {
+      void queryClient.invalidateQueries();
+      setStatus("Your TeacherHub settings were updated.");
+    }
     for (const action of response.clientActions ?? []) {
-      if (action.type !== "set_theme") continue;
       try {
-        applyUserTheme(action.theme);
-        setStatus(`Your TeacherHub theme is now ${action.theme}.`);
+        if (action.type === "set_theme") {
+          applyUserTheme(action.theme);
+          setStatus(`Your TeacherHub theme is now ${action.theme}.`);
+        } else {
+          setLanguage(action.language);
+          setStatus(`Your TeacherHub interface language is now ${languageName(action.language)}.`);
+        }
       } catch {
-        setError("The theme change was approved but could not be applied in this browser.");
+        setError("The approved preference change could not be applied in this browser.");
       }
     }
     if (response.warning) setError(response.warning);
+    void refreshHistory();
   };
 
   const handleResult = (result: AssistantActionResult) => {
     if (result.response) applyResponse(result.response);
     if (!result.ok) setError(result.error.message);
-    else setError("");
   };
 
   const sendMessage = async (event?: FormEvent<HTMLFormElement>) => {
@@ -130,6 +189,66 @@ function TeacherAssistantPage() {
     }
   };
 
+  const openConversation = async (conversation: AssistantSessionSummary) => {
+    if (busy) return;
+    setBusy(true);
+    setHistoryError("");
+    setError("");
+    setStatus("");
+    try {
+      const result = await loadTeacherAssistantSession({
+        data: { sessionId: conversation.id },
+      });
+      if (!result.ok) throw new Error(result.error.message);
+      setSessionId(result.data.sessionId);
+      setMessages(result.data.messages);
+      setPendingConfirmations(result.data.pendingConfirmations);
+      setDraft("");
+    } catch (loadError) {
+      setHistoryError(
+        loadError instanceof Error ? loadError.message : "This conversation could not be opened.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteConversation = async (conversation: AssistantSessionSummary) => {
+    if (
+      busy ||
+      deletingSessionId ||
+      !window.confirm(`Permanently delete "${conversation.title}"?`)
+    ) {
+      return;
+    }
+    setDeletingSessionId(conversation.id);
+    setHistoryError("");
+    try {
+      const result = await deleteTeacherAssistantSession({
+        data: { sessionId: conversation.id },
+      });
+      if (!result.ok) throw new Error(result.error.message);
+      setSessions((current) => current.filter((item) => item.id !== conversation.id));
+      setHistoryTotal((current) => Math.max(0, current - 1));
+      if (sessionId === conversation.id) {
+        setSessionId(undefined);
+        setMessages([]);
+        setPendingConfirmations([]);
+        setDraft("");
+        setError("");
+        setStatus("");
+      }
+    } catch (deleteError) {
+      setHistoryError(
+        deleteError instanceof Error
+          ? deleteError.message
+          : "This conversation could not be deleted.",
+      );
+    } finally {
+      setDeletingSessionId(undefined);
+    }
+  };
+
   const startNewConversation = () => {
     setSessionId(undefined);
     setMessages([]);
@@ -157,6 +276,90 @@ function TeacherAssistantPage() {
           New conversation
         </Button>
       </header>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <History className="size-5 text-primary" aria-hidden="true" />
+            <CardTitle className="text-base">Conversation history</CardTitle>
+          </div>
+          <CardDescription>
+            Your conversations are private to your account. Delete any conversation whenever you
+            want.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {historyError ? (
+            <div className="flex flex-wrap items-center justify-between gap-2" role="alert">
+              <p className="text-sm text-destructive">{historyError}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void refreshHistory()}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : null}
+          {historyLoading ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+              Loading conversations…
+            </p>
+          ) : null}
+          {!historyLoading && sessions.length === 0 && !historyError ? (
+            <p className="text-sm text-muted-foreground">No saved conversations yet.</p>
+          ) : null}
+          {sessions.map((conversation) => (
+            <div key={conversation.id} className="flex items-center gap-2">
+              <button
+                type="button"
+                className={`min-w-0 flex-1 rounded-md border px-3 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60 ${
+                  conversation.id === sessionId ? "border-primary/50 bg-primary/5" : "border-border"
+                }`}
+                onClick={() => void openConversation(conversation)}
+                disabled={busy}
+                aria-current={conversation.id === sessionId ? "page" : undefined}
+              >
+                <span className="block truncate text-sm font-medium">{conversation.title}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {formatConversationDate(conversation.updatedAt)}
+                </span>
+              </button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Delete conversation: ${conversation.title}`}
+                title="Delete conversation"
+                onClick={() => void deleteConversation(conversation)}
+                disabled={busy || deletingSessionId !== undefined}
+              >
+                {deletingSessionId === conversation.id ? (
+                  <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Trash2 className="size-4 text-muted-foreground" aria-hidden="true" />
+                )}
+              </Button>
+            </div>
+          ))}
+          {sessions.length < historyTotal ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void refreshHistory(sessions.length)}
+              disabled={historyMoreLoading}
+            >
+              {historyMoreLoading ? (
+                <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+              ) : null}
+              Load more
+            </Button>
+          ) : null}
+        </CardContent>
+      </Card>
 
       <Card className="overflow-hidden">
         <CardHeader className="border-b border-border bg-muted/30">
@@ -352,14 +555,24 @@ function TeacherAssistantPage() {
             </p>
           ) : null}
 
-          <form onSubmit={(event) => void sendMessage(event)} className="flex items-end gap-2">
+          <form
+            ref={messageForm}
+            onSubmit={(event) => void sendMessage(event)}
+            className="flex items-end gap-2"
+          >
             <Textarea
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  messageForm.current?.requestSubmit();
+                }
+              }}
               placeholder={
                 pendingConfirmations.length > 0
                   ? "Approve or cancel the pending change above to continue."
-                  : "Message Teacher Desk AI…"
+                  : "Message Teacher Desk AI… (Enter to send, Shift+Enter for a new line)"
               }
               aria-label="Message Teacher Desk AI"
               rows={2}
@@ -398,6 +611,15 @@ function ConfirmationCard({
   onCancel: () => void;
 }) {
   const event = confirmation.event;
+  const isLanguageChange = Boolean(confirmation.language);
+  const hasSettingsChange = Boolean(confirmation.change);
+  const title = event
+    ? "Review calendar event"
+    : isLanguageChange
+      ? "Review language change"
+      : hasSettingsChange
+        ? "Review settings change"
+        : "Review requested change";
 
   return (
     <Card className="border-primary/40 bg-primary/[0.03]">
@@ -405,17 +627,21 @@ function ConfirmationCard({
         <div className="flex items-center gap-2">
           {event ? (
             <CalendarDays className="size-5 text-primary" aria-hidden="true" />
+          ) : isLanguageChange ? (
+            <Languages className="size-5 text-primary" aria-hidden="true" />
+          ) : hasSettingsChange ? (
+            <Settings2 className="size-5 text-primary" aria-hidden="true" />
           ) : (
             <Palette className="size-5 text-primary" aria-hidden="true" />
           )}
-          <CardTitle className="text-base">
-            {event ? "Review calendar event" : "Review requested change"}
-          </CardTitle>
+          <CardTitle className="text-base">{title}</CardTitle>
         </div>
         <CardDescription>
           {event
             ? "Creating this event will save it to your TeacherHub calendar."
-            : "This change will only be applied after you approve it."}
+            : isLanguageChange
+              ? "The interface language will only change on this device after you approve."
+              : "This change will only be applied after you approve it."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -444,6 +670,17 @@ function ConfirmationCard({
               </>
             ) : null}
           </dl>
+        ) : confirmation.change ? (
+          <div className="space-y-2 text-sm">
+            <p className="font-medium">{confirmation.change.title}</p>
+            <p className="whitespace-pre-wrap text-muted-foreground">
+              {confirmation.change.summary}
+            </p>
+          </div>
+        ) : confirmation.language ? (
+          <p className="text-sm">
+            Change interface language to <strong>{languageName(confirmation.language)}</strong>.
+          </p>
         ) : (
           <p className="whitespace-pre-wrap text-sm">{confirmation.message}</p>
         )}
@@ -478,6 +715,27 @@ function formatEventTime(value: string): string {
   if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return value;
   const hour12 = ((hours + 11) % 12) + 1;
   return `${hour12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}`;
+}
+
+function formatConversationDate(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(date);
+}
+
+function languageName(language: "en" | "fr" | "ht"): string {
+  switch (language) {
+    case "en":
+      return "English";
+    case "fr":
+      return "French";
+    case "ht":
+      return "Haitian Creole";
+  }
 }
 
 function applyUserTheme(theme: "light" | "dark" | "system"): void {

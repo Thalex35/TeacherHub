@@ -14,6 +14,7 @@ const parameters = z
         "attendance",
         "calendar",
         "settings",
+        "profile",
       ])
       .describe("Which TeacherHub data to read."),
     className: z
@@ -55,7 +56,9 @@ export function createReadTeacherDataTool(options: ReadTeacherDataOptions) {
     description:
       "Read the authenticated teacher's own TeacherHub data. Use this for factual questions " +
       "about their classes, students, curriculum, assessments, grades, attendance, calendar, " +
-      "or settings. For course preparation based on the teacher's plan, read the curriculum. " +
+      "settings (including school information, academic years and periods, subjects, evaluation " +
+      "types, and grade weights), or their own profile. For course preparation based on the " +
+      "teacher's plan, read the curriculum. " +
       "For grades and attendance, specify a class name. Use only the requested data and never " +
       "claim to have read records unless this tool succeeds.",
     parameters,

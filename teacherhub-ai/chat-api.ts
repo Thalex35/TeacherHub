@@ -1,6 +1,5 @@
 import {
   getPendingUserInputRequests,
-  InMemorySessionService,
   Runner,
   type BaseLlm,
   type BaseSessionService,
@@ -12,15 +11,16 @@ import { z } from "zod";
 import {
   CalendarEventEndpointError,
   authenticateCalendarRequest,
+  type AuthenticatedCalendarRequest,
 } from "../src/lib/server/calendar-event-endpoint.ts";
 import { createAuthenticatedRootAgent, type AuthenticatedAgentOptions } from "./agent.ts";
+import { SupabaseAssistantSessionService } from "./supabase-session-service.ts";
 
 const APP_NAME = "teacherhub_assistant";
 const AGENT_NAME = "teacherhub_assistant";
 const MAX_BODY_BYTES = 16_384;
 const MAX_MESSAGE_LENGTH = 4_000;
 const MAX_SESSION_EVENTS = 300;
-const SESSION_TTL_MS = 24 * 60 * 60 * 1_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_REQUESTS = 30;
 
@@ -50,10 +50,7 @@ const chatRequestSchema = z.union([
 ]);
 
 type ChatRequest = z.infer<typeof chatRequestSchema>;
-type AuthenticatedChatContext = {
-  userId: string;
-  accessToken: string;
-};
+type AuthenticatedChatContext = AuthenticatedCalendarRequest;
 
 type ChatAgentOptions = Required<
   Pick<AuthenticatedAgentOptions, "accessToken" | "teacherHubBaseUrl">
@@ -62,7 +59,7 @@ type ChatAgentOptions = Required<
 
 type ChatApiDependencies = {
   authenticate: (request: Request) => Promise<AuthenticatedChatContext>;
-  sessionService: BaseSessionService;
+  sessionService?: BaseSessionService;
   serviceToken: string | undefined;
   teacherHubBaseUrl: string | undefined;
   createAgent: (options: ChatAgentOptions) => ReturnType<typeof createAuthenticatedRootAgent>;
@@ -82,16 +79,33 @@ type PendingConfirmation = {
   toolName: string;
   message: string;
   theme?: "light" | "dark" | "system";
+  language?: "en" | "fr" | "ht";
   event?: z.infer<typeof eventPreviewSchema>;
+  change?: { title: string; summary: string };
 };
 
 const themePreviewSchema = z.enum(["light", "dark", "system"]);
-const clientActionSchema = z
+const languagePreviewSchema = z.enum(["en", "fr", "ht"]);
+const changePreviewSchema = z
   .object({
-    type: z.literal("set_theme"),
-    theme: themePreviewSchema,
+    title: z.string().min(1).max(120),
+    summary: z.string().max(4_000),
   })
   .strict();
+const clientActionSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("set_theme"),
+      theme: themePreviewSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("set_language"),
+      language: languagePreviewSchema,
+    })
+    .strict(),
+]);
 
 const eventPreviewSchema = z
   .object({
@@ -170,12 +184,18 @@ function getPendingConfirmations(events: Event[]): PendingConfirmation[] {
           : undefined;
       const parsedEvent = payload ? eventPreviewSchema.safeParse(payload["event"]) : undefined;
       const parsedTheme = payload ? themePreviewSchema.safeParse(payload["theme"]) : undefined;
+      const parsedLanguage = payload
+        ? languagePreviewSchema.safeParse(payload["language"])
+        : undefined;
+      const parsedChange = payload ? changePreviewSchema.safeParse(payload["change"]) : undefined;
       return {
         interruptId: request.interruptId,
         toolName: request.toolName ?? "",
         message: request.message ?? "The assistant is requesting confirmation.",
         ...(parsedTheme?.success ? { theme: parsedTheme.data } : {}),
+        ...(parsedLanguage?.success ? { language: parsedLanguage.data } : {}),
         ...(parsedEvent?.success ? { event: parsedEvent.data } : {}),
+        ...(parsedChange?.success ? { change: parsedChange.data } : {}),
       };
     });
 }
@@ -210,12 +230,12 @@ function getCreatedEvents(events: Event[], afterEventCount: number): CreatedEven
 }
 
 function getClientActions(events: Event[], afterEventCount: number) {
-  const actions: { type: "set_theme"; theme: "light" | "dark" | "system" }[] = [];
+  const actions: z.infer<typeof clientActionSchema>[] = [];
   for (const event of events.slice(afterEventCount)) {
     for (const part of event.content?.parts ?? []) {
       const response = part.functionResponse;
       if (
-        response?.name !== "set_theme" ||
+        (response?.name !== "set_theme" && response?.name !== "set_language") ||
         typeof response.response !== "object" ||
         response.response === null
       ) {
@@ -228,6 +248,24 @@ function getClientActions(events: Event[], afterEventCount: number) {
     }
   }
   return actions;
+}
+
+function getDataChanged(events: Event[], afterEventCount: number): boolean {
+  for (const event of events.slice(afterEventCount)) {
+    for (const part of event.content?.parts ?? []) {
+      const response = part.functionResponse;
+      if (response?.name !== "manage_teacherhub_settings") continue;
+      if (
+        typeof response.response === "object" &&
+        response.response !== null &&
+        "dataChanged" in response.response &&
+        response.response["dataChanged"] === true
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function withLock<T>(
@@ -253,11 +291,7 @@ export function createAiChatHandler(
   overrides: Partial<ChatApiDependencies> = {},
 ): (request: Request) => Promise<Response> {
   const dependencies: ChatApiDependencies = {
-    authenticate: async (request) => {
-      const context = await authenticateCalendarRequest(request, process.env);
-      return { userId: context.userId, accessToken: context.accessToken };
-    },
-    sessionService: new InMemorySessionService(),
+    authenticate: (request) => authenticateCalendarRequest(request, process.env),
     serviceToken: process.env["TEACHERHUB_AI_SERVICE_TOKEN"],
     teacherHubBaseUrl: process.env["TEACHERHUB_BASE_URL"],
     createAgent: (options) => createAuthenticatedRootAgent(options),
@@ -269,8 +303,19 @@ export function createAiChatHandler(
   const rateLimits = new Map<string, { startedAt: number; count: number }>();
 
   return async (request) => {
-    if (request.method !== "POST") {
-      return jsonError(405, "method_not_allowed", "Use POST to send an assistant turn.");
+    const requestUrl = new URL(request.url);
+    const path = requestUrl.pathname;
+    const sessionPathMatch = path.match(/^\/api\/chat\/sessions\/([^/]+)$/);
+    const isHistoryList = path === "/api/chat/sessions" && request.method === "GET";
+    const isSessionRequest =
+      sessionPathMatch !== null && ["GET", "DELETE"].includes(request.method);
+    const isChatTurn = path === "/api/chat" && request.method === "POST";
+    if (!isHistoryList && !isSessionRequest && !isChatTurn) {
+      return path === "/api/chat" ||
+        path === "/api/chat/sessions" ||
+        path.startsWith("/api/chat/sessions/")
+        ? jsonError(405, "method_not_allowed", "The requested assistant method is not allowed.")
+        : jsonError(404, "not_found", "The requested assistant resource was not found.");
     }
 
     if (!dependencies.serviceToken) {
@@ -295,6 +340,102 @@ export function createAiChatHandler(
         "authentication_unavailable",
         "TeacherHub authentication is unavailable.",
       );
+    }
+
+    const sessionService =
+      dependencies.sessionService ??
+      new SupabaseAssistantSessionService(authenticated.supabase, authenticated.userId);
+
+    if (isHistoryList) {
+      const offset = Number(requestUrl.searchParams.get("offset") ?? 0);
+      const limit = Number(requestUrl.searchParams.get("limit") ?? 50);
+      if (
+        !Number.isInteger(offset) ||
+        offset < 0 ||
+        offset > 10_000 ||
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > 100
+      ) {
+        return jsonError(400, "invalid_pagination", "The conversation history page is invalid.");
+      }
+
+      try {
+        const result = await sessionService.listSessions({
+          appName: APP_NAME,
+          userId: authenticated.userId,
+          offset,
+          limit,
+          order: "desc",
+        });
+        return Response.json({
+          sessions: result.sessions.map((session) => ({
+            id: session.id,
+            title:
+              typeof session.state["title"] === "string"
+                ? session.state["title"]
+                : "New conversation",
+            updatedAt: new Date(session.lastUpdateTime).toISOString(),
+          })),
+          totalItems: result.totalItems,
+          offset,
+          limit,
+        });
+      } catch (error) {
+        console.error(
+          `[teacherhub-ai] history list failed (${error instanceof Error ? error.name : "unknown error"})`,
+        );
+        return jsonError(
+          503,
+          "history_unavailable",
+          "Assistant conversation history could not be loaded.",
+        );
+      }
+    }
+
+    if (sessionPathMatch) {
+      let sessionId: string;
+      try {
+        sessionId = decodeURIComponent(sessionPathMatch[1] ?? "");
+      } catch {
+        return jsonError(400, "invalid_session", "The assistant conversation ID is invalid.");
+      }
+      if (!sessionIdSchema.safeParse(sessionId).success) {
+        return jsonError(400, "invalid_session", "The assistant conversation ID is invalid.");
+      }
+
+      try {
+        const session = await sessionService.getSession({
+          appName: APP_NAME,
+          userId: authenticated.userId,
+          sessionId,
+        });
+        if (!session) {
+          return jsonError(404, "session_not_found", "This assistant conversation was not found.");
+        }
+        if (request.method === "DELETE") {
+          await sessionService.deleteSession({
+            appName: APP_NAME,
+            userId: authenticated.userId,
+            sessionId,
+          });
+          return Response.json({ deleted: true });
+        }
+        return Response.json({
+          sessionId: session.id,
+          messages: getTranscript(session.events),
+          pendingConfirmations: getPendingConfirmations(session.events),
+        });
+      } catch (error) {
+        console.error(
+          `[teacherhub-ai] history request failed (${error instanceof Error ? error.name : "unknown error"})`,
+        );
+        return jsonError(
+          503,
+          "history_unavailable",
+          "The assistant conversation could not be loaded or deleted.",
+        );
+      }
     }
 
     if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
@@ -335,48 +476,60 @@ export function createAiChatHandler(
 
     const input: ChatRequest = parsedInput.data;
     let session;
-    if ("message" in input) {
-      session = input.sessionId
-        ? await dependencies.sessionService.getSession({
-            appName: APP_NAME,
-            userId: authenticated.userId,
-            sessionId: input.sessionId,
-          })
-        : await dependencies.sessionService.createSession({
-            appName: APP_NAME,
-            userId: authenticated.userId,
-          });
+    try {
+      if ("message" in input) {
+        session = input.sessionId
+          ? await sessionService.getSession({
+              appName: APP_NAME,
+              userId: authenticated.userId,
+              sessionId: input.sessionId,
+            })
+          : await sessionService.createSession({
+              appName: APP_NAME,
+              userId: authenticated.userId,
+            });
+      } else {
+        session = await sessionService.getSession({
+          appName: APP_NAME,
+          userId: authenticated.userId,
+          sessionId: input.sessionId,
+        });
+      }
       if (!session) {
         return jsonError(404, "session_not_found", "This assistant conversation was not found.");
       }
-    } else {
-      session = await dependencies.sessionService.getSession({
-        appName: APP_NAME,
-        userId: authenticated.userId,
-        sessionId: input.sessionId,
-      });
-      if (!session) {
-        return jsonError(404, "session_not_found", "This assistant conversation was not found.");
-      }
+    } catch (error) {
+      console.error(
+        `[teacherhub-ai] session lookup failed (${error instanceof Error ? error.name : "unknown error"})`,
+      );
+      return jsonError(
+        503,
+        "session_unavailable",
+        "The assistant conversation could not be loaded.",
+      );
     }
 
     const lockKey = JSON.stringify([authenticated.userId, session.id]);
     return withLock(locks, lockKey, async () => {
-      const currentSession = await dependencies.sessionService.getSession({
-        appName: APP_NAME,
-        userId: authenticated.userId,
-        sessionId: session.id,
-      });
-      if (!currentSession) {
-        return jsonError(404, "session_not_found", "This assistant conversation was not found.");
-      }
-      if (now - currentSession.lastUpdateTime > SESSION_TTL_MS) {
-        await dependencies.sessionService.deleteSession({
+      let currentSession: Awaited<ReturnType<typeof sessionService.getSession>>;
+      try {
+        currentSession = await sessionService.getSession({
           appName: APP_NAME,
           userId: authenticated.userId,
           sessionId: session.id,
         });
-        return jsonError(410, "session_expired", "This assistant conversation has expired.");
+      } catch (error) {
+        console.error(
+          `[teacherhub-ai] session refresh failed (${error instanceof Error ? error.name : "unknown error"})`,
+        );
+        return jsonError(
+          503,
+          "session_unavailable",
+          "The assistant conversation could not be loaded.",
+        );
+      }
+      if (!currentSession) {
+        return jsonError(404, "session_not_found", "This assistant conversation was not found.");
       }
       if (currentSession.events.length >= MAX_SESSION_EVENTS) {
         return jsonError(409, "session_limit", "Start a new assistant conversation to continue.");
@@ -408,7 +561,12 @@ export function createAiChatHandler(
         );
         if (
           !confirmation ||
-          !["create_calendar_event", "set_theme"].includes(confirmation.toolName)
+          ![
+            "create_calendar_event",
+            "set_theme",
+            "set_language",
+            "manage_teacherhub_settings",
+          ].includes(confirmation.toolName)
         ) {
           return jsonError(
             409,
@@ -447,7 +605,7 @@ export function createAiChatHandler(
       const runner = new Runner({
         appName: APP_NAME,
         agent,
-        sessionService: dependencies.sessionService,
+        sessionService,
       });
 
       let runError: unknown;
@@ -463,7 +621,7 @@ export function createAiChatHandler(
         runError = error;
       }
 
-      const updatedSession = await dependencies.sessionService.getSession({
+      const updatedSession = await sessionService.getSession({
         appName: APP_NAME,
         userId: authenticated.userId,
         sessionId: session.id,
@@ -478,23 +636,27 @@ export function createAiChatHandler(
 
       const createdEvents = getCreatedEvents(updatedSession.events, eventCountBeforeTurn);
       const clientActions = getClientActions(updatedSession.events, eventCountBeforeTurn);
+      const dataChanged = getDataChanged(updatedSession.events, eventCountBeforeTurn);
       const response = {
         sessionId: session.id,
         messages: getTranscript(updatedSession.events),
         pendingConfirmations: getPendingConfirmations(updatedSession.events),
         createdEvents,
         clientActions,
+        dataChanged,
         ...(runError
           ? {
               warning:
                 createdEvents.length > 0
                   ? "The event was saved, but the assistant response did not finish."
-                  : "The assistant could not finish this turn. You can retry safely.",
+                  : dataChanged
+                    ? "The settings were saved, but the assistant response did not finish. Check the settings before retrying."
+                    : "The assistant could not finish this turn. You can retry safely.",
             }
           : {}),
       };
 
-      if (runError && createdEvents.length === 0) {
+      if (runError && createdEvents.length === 0 && !dataChanged) {
         console.error(
           `[teacherhub-ai] turn failed (${runError instanceof Error ? runError.name : "unknown error"})`,
         );

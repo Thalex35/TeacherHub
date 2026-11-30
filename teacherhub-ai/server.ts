@@ -53,7 +53,7 @@ async function startServer(): Promise<void> {
       outgoing.end(JSON.stringify({ status: "ok" }));
       return;
     }
-    if (requestUrl.pathname !== "/api/chat") {
+    if (!/^\/api\/chat(?:\/sessions(?:\/[^/]+)?)?$/.test(requestUrl.pathname)) {
       outgoing.writeHead(404, { "content-type": "application/json" });
       outgoing.end(JSON.stringify({ error: "Not found.", code: "not_found" }));
       return;

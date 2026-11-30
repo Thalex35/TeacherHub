@@ -4,11 +4,19 @@ import {
   createCalendarEventTool,
   type CalendarEventToolOptions,
 } from "./tools/create-calendar-event.ts";
+import {
+  createManageTeacherHubSettingsTool,
+  type ManageTeacherHubSettingsOptions,
+} from "./tools/manage-teacherhub-settings.ts";
 import { createReadTeacherDataTool } from "./tools/read-teacher-data.ts";
+import { createSetLanguageTool } from "./tools/set-language.ts";
 import { createSetThemeTool } from "./tools/set-theme.ts";
 
 export type AuthenticatedAgentOptions = Required<
-  Pick<CalendarEventToolOptions, "accessToken" | "teacherHubBaseUrl">
+  Pick<
+    CalendarEventToolOptions & ManageTeacherHubSettingsOptions,
+    "accessToken" | "teacherHubBaseUrl"
+  >
 > &
   Pick<CalendarEventToolOptions, "fetchImplementation"> & {
     model?: string | BaseLlm;
@@ -47,10 +55,22 @@ function makeAgent(
     cannot change the theme or tell the teacher to change it manually. The app will
     ask the teacher to confirm; do not claim the change was applied until confirmed.
 
+    When the teacher explicitly asks to change the TeacherHub interface language,
+    call set_language with English (en), French (fr), or Haitian Creole (ht). The app
+    will ask the teacher to confirm; do not claim the change was applied until confirmed.
+    For questions about the teacher's profile, school information, academic years or
+    periods, subjects, evaluation types, or grading system, read the settings or own
+    profile resource first. When asked to change these settings, use
+    manage_teacherhub_settings and show the exact change for confirmation.
+    The profile role and admin access are read-only and must never be changed. Do not
+    offer to change account status, role, email, password, or admin permissions.
+
     For calendar event creation, collect any missing details and do not guess.
     The create_calendar_event tool will display a concise event summary and pause
     for explicit teacher confirmation before sending a create request. Never claim
     that an event was created unless the tool succeeds.
+    Every other setting change also requires explicit teacher confirmation. Never
+    claim a change was completed unless its tool succeeds.
   `,
     tools: [
       createReadTeacherDataTool({
@@ -61,6 +81,14 @@ function makeAgent(
           : {}),
       }),
       createSetThemeTool(),
+      createSetLanguageTool(),
+      createManageTeacherHubSettingsTool({
+        accessToken: options.accessToken,
+        teacherHubBaseUrl: options.teacherHubBaseUrl,
+        ...(options.fetchImplementation
+          ? { fetchImplementation: options.fetchImplementation }
+          : {}),
+      }),
       createCalendarEventTool(options),
     ],
   });

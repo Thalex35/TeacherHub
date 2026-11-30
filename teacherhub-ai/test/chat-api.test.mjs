@@ -138,6 +138,16 @@ function makeRequest(body, token = accessToken, includeServiceToken = true) {
   });
 }
 
+function makeHistoryRequest(path, method = "GET", token = accessToken) {
+  return new Request(`https://ai.test${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      "x-teacherhub-ai-service-token": serviceToken,
+    },
+  });
+}
+
 async function startConfirmation(handler) {
   const response = await handler(
     makeRequest({ message: "Create a safe test event for Grade 7A." }),
@@ -232,6 +242,38 @@ test("a session cannot be resumed by another authenticated user", async () => {
 
   assert.equal(response.status, 404);
   assert.equal((await response.json()).code, "session_not_found");
+});
+
+test("conversation history can be listed, reopened, and deleted by its owner", async () => {
+  const { handler } = createHarness();
+  const pending = await startConfirmation(handler);
+
+  const listResponse = await handler(makeHistoryRequest("/api/chat/sessions?offset=0&limit=10"));
+  const list = await listResponse.json();
+  assert.equal(listResponse.status, 200);
+  assert.equal(list.totalItems, 1);
+  assert.equal(list.sessions[0].id, pending.sessionId);
+
+  const conversationResponse = await handler(
+    makeHistoryRequest(`/api/chat/sessions/${encodeURIComponent(pending.sessionId)}`),
+  );
+  const conversation = await conversationResponse.json();
+  assert.equal(conversationResponse.status, 200);
+  assert.equal(conversation.sessionId, pending.sessionId);
+  assert.equal(conversation.messages[0].role, "user");
+  assert.equal(conversation.pendingConfirmations.length, 1);
+
+  const deleteResponse = await handler(
+    makeHistoryRequest(`/api/chat/sessions/${encodeURIComponent(pending.sessionId)}`, "DELETE"),
+  );
+  assert.equal(deleteResponse.status, 200);
+  assert.deepEqual(await deleteResponse.json(), { deleted: true });
+
+  const missingResponse = await handler(
+    makeHistoryRequest(`/api/chat/sessions/${encodeURIComponent(pending.sessionId)}`),
+  );
+  assert.equal(missingResponse.status, 404);
+  assert.equal((await missingResponse.json()).code, "session_not_found");
 });
 
 test("rejects a stale confirmation and invalid authentication", async () => {

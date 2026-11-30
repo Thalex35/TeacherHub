@@ -14,6 +14,7 @@ const dataResources = [
   "attendance",
   "calendar",
   "settings",
+  "profile",
 ] as const;
 
 type DataResource = (typeof dataResources)[number];
@@ -139,19 +140,78 @@ async function loadStudents(supabase: UserClient, classId?: string) {
 async function getTeacherData(
   supabase: UserClient,
   resource: DataResource,
+  userId: string,
   className?: string,
   section?: string,
 ): Promise<unknown> {
   if (resource === "overview") return loadOverview(supabase);
   if (resource === "settings") {
+    const [settings, years, periods, subjects, evaluationTypes, gradeWeights] = await Promise.all([
+      supabase
+        .from("app_settings")
+        .select(
+          "school_name,school_info,teacher_name,current_year_id,current_period_id,default_max_grade,decimal_precision,allow_grade_override",
+        )
+        .maybeSingle(),
+      supabase
+        .from("academic_years")
+        .select("id,name,start_date,end_date,is_active,is_current")
+        .order("start_date", { ascending: false })
+        .limit(DATA_LIMIT),
+      supabase
+        .from("academic_periods")
+        .select("id,academic_year_id,name,start_date,end_date,sort_order,is_current,status")
+        .order("sort_order")
+        .limit(DATA_LIMIT),
+      supabase
+        .from("subjects")
+        .select("id,name,code,color,is_active")
+        .order("name")
+        .limit(DATA_LIMIT),
+      supabase
+        .from("evaluation_types")
+        .select("id,name,code,is_active,is_system")
+        .order("name")
+        .limit(DATA_LIMIT),
+      supabase
+        .from("grade_weights")
+        .select("id,period_id,evaluation_type_id,weight")
+        .order("period_id")
+        .limit(DETAIL_LIMIT),
+    ]);
+    if (
+      settings.error ||
+      years.error ||
+      periods.error ||
+      subjects.error ||
+      evaluationTypes.error ||
+      gradeWeights.error
+    ) {
+      throw new Error("TeacherHub settings could not be loaded.");
+    }
+    return {
+      settings: settings.data,
+      academic_years: years.data ?? [],
+      academic_periods: periods.data ?? [],
+      subjects: subjects.data ?? [],
+      evaluation_types: evaluationTypes.data ?? [],
+      grade_weights: gradeWeights.data ?? [],
+      truncated:
+        (years.data ?? []).length === DATA_LIMIT ||
+        (periods.data ?? []).length === DATA_LIMIT ||
+        (subjects.data ?? []).length === DATA_LIMIT ||
+        (evaluationTypes.data ?? []).length === DATA_LIMIT ||
+        (gradeWeights.data ?? []).length === DETAIL_LIMIT,
+    };
+  }
+  if (resource === "profile") {
     const { data, error } = await supabase
-      .from("app_settings")
-      .select(
-        "school_name,school_info,teacher_name,current_year_id,current_period_id,default_max_grade,decimal_precision,allow_grade_override",
-      )
+      .from("profiles" as never)
+      .select("id,full_name,email,role,account_status")
+      .eq("id", userId)
       .maybeSingle();
-    if (error) throw new Error("TeacherHub settings could not be loaded.");
-    return { settings: data };
+    if (error) throw new Error("Your TeacherHub profile could not be loaded.");
+    return { profile: data };
   }
 
   if (section && !className) {
@@ -388,6 +448,7 @@ export function createTeacherDataGetHandler(
       const data = await getTeacherData(
         context.supabase,
         resource,
+        context.userId,
         className || undefined,
         section || undefined,
       );
