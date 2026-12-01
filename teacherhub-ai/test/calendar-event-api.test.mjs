@@ -7,7 +7,7 @@ import { signTeacherAiConfirmation } from "../../src/lib/server/teacher-ai-confi
 import {
   CalendarEventEndpointError,
   createCalendarEventPostHandler,
-  isApprovedTeacherProfile,
+  isApprovedAssistantProfile,
 } from "../../src/lib/server/calendar-event-endpoint.ts";
 
 const activeClasses = [
@@ -267,10 +267,12 @@ test("requires a server-verifiable teacher confirmation before writing", async (
   assert.equal(calendarEvents.length, 0);
 });
 
-test("the assistant is restricted to approved teacher profiles, not administrator accounts", () => {
-  assert.equal(isApprovedTeacherProfile({ role: "user", account_status: "approved" }), true);
-  assert.equal(isApprovedTeacherProfile({ role: "admin", account_status: "approved" }), false);
-  assert.equal(isApprovedTeacherProfile({ role: "user", account_status: "pending" }), false);
+test("the assistant allows approved teachers and admins, but rejects unapproved or unknown roles", () => {
+  assert.equal(isApprovedAssistantProfile({ role: "user", account_status: "approved" }), true);
+  assert.equal(isApprovedAssistantProfile({ role: "admin", account_status: "approved" }), true);
+  assert.equal(isApprovedAssistantProfile({ role: "user", account_status: "pending" }), false);
+  assert.equal(isApprovedAssistantProfile({ role: "admin", account_status: "pending" }), false);
+  assert.equal(isApprovedAssistantProfile({ role: "owner", account_status: "approved" }), false);
 });
 
 test("Preview calendar-write guard rejects before authentication or database access", async () => {

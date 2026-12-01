@@ -2,7 +2,7 @@
 
 The ADK agent runs as an independent Node service. The Teacher Desk app calls it through its authenticated server function; the browser never calls this service directly or receives the Gemini API key or shared service token.
 
-The assistant can read bounded, user-scoped TeacherHub workspace data for factual questions and curriculum-based lesson planning. It can also prepare calendar events and change the user's display theme; server-side settings and calendar writes require explicit confirmation. Only approved teacher (`user`) profiles can authenticate to the AI endpoints; administrator profiles are rejected.
+The assistant can read bounded, user-scoped TeacherHub workspace data for factual questions and curriculum-based lesson planning. It can also prepare calendar events and change the user's display theme; server-side settings and calendar writes require explicit confirmation. Approved teacher (`user`) and administrator (`admin`) profiles can authenticate to the AI endpoints. Workspace data, memories, and conversation history remain isolated to the authenticated user's own records by Supabase RLS.
 
 Teacher Desk AI persists explicit teacher preferences and project context in `teacher_ai_memories`. It can search those memories and prior conversation messages through owner-scoped PostgreSQL full-text search; it does not automatically summarize or retain student records as memory. Conversation indexing is maintained alongside the existing conversation-event persistence.
 
