@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { BaseLlm, InMemorySessionService } from "@google/adk";
 import { createAiChatHandler } from "../chat-api.ts";
+import { createReadTeacherDataTool } from "../tools/read-teacher-data.ts";
 import { teacherSettingsChangeSchema } from "../../src/lib/ai/teacher-settings-contracts.ts";
 
 const serviceToken = "test-service-token";
@@ -72,6 +73,14 @@ function createHarness({ model, fetchImplementation }) {
     now: () => Date.now(),
   });
 }
+
+test("the curriculum tool uses Gemini-supported constraints for numbered units", () => {
+  const tool = createReadTeacherDataTool({});
+  const unitPositionSchema = tool._getDeclaration().parameters.properties.unitPosition;
+
+  assert.equal(unitPositionSchema.minimum, 1);
+  assert.equal("exclusiveMinimum" in unitPositionSchema, false);
+});
 
 test("the assistant reads authenticated curriculum context before answering", async () => {
   const model = new ToolCallingModel(
