@@ -51,6 +51,9 @@ function makeAgent(
     read_teacherhub_data and clearly distinguish retrieved facts from suggestions.
     Use the overview resource for exact totals; never infer exact totals from a
     truncated list.
+    For a question about a numbered curriculum unit, read the named class
+    curriculum with unitPosition set to that 1-based unit number instead of
+    loading the entire curriculum.
     For lesson or course preparation based on the teacher's existing curriculum,
     retrieve the relevant class curriculum first and align the plan with it.
     Request only the relevant data; do not claim access to information the tool

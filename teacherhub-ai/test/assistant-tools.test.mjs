@@ -104,6 +104,36 @@ test("the assistant reads authenticated curriculum context before answering", as
   assert.match(body.messages.at(-1).text, /based on your curriculum/);
 });
 
+test("the curriculum tool can request a specific numbered unit", async () => {
+  const model = new ToolCallingModel(
+    "read_teacherhub_data",
+    { resource: "curriculum", className: "7e", unitPosition: 3 },
+    "The third unit is Data and Information.",
+  );
+  const requests = [];
+  const handler = createHarness({
+    model,
+    fetchImplementation: async (url) => {
+      requests.push(String(url));
+      return Response.json({
+        resource: "curriculum",
+        data: { units: [{ position: 3, title: "Data and Information" }], topics: [], lessons: [] },
+      });
+    },
+  });
+
+  const response = await handler(
+    createRequest({ message: "What is the third unit in the curriculum for class 7e?" }),
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(requests, [
+    "https://teacherhub.test/api/ai/teacher-data?resource=curriculum&className=7e&unitPosition=3",
+  ]);
+  assert.match(body.messages.at(-1).text, /Data and Information/);
+});
+
 test("the assistant searches owner-scoped memories and prior conversations", async () => {
   const model = new ToolCallingModel(
     "search_teacher_context",

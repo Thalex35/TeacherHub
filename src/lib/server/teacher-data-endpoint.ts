@@ -143,6 +143,7 @@ async function getTeacherData(
   userId: string,
   className?: string,
   section?: string,
+  unitPosition?: number,
 ): Promise<unknown> {
   if (resource === "overview") return loadOverview(supabase);
   if (resource === "settings") {
@@ -248,6 +249,15 @@ async function getTeacherData(
       .select("id,class_id,title,description,position,is_active")
       .order("position")
       .limit(DETAIL_LIMIT);
+    if (classId) {
+      unitsQuery = unitsQuery.eq("class_id", classId);
+    }
+    if (unitPosition !== undefined) unitsQuery = unitsQuery.eq("position", unitPosition);
+
+    const unitsResult = await unitsQuery;
+    if (unitsResult.error) throw new Error("Curriculum units could not be loaded.");
+    const units = unitsResult.data ?? [];
+    const unitIds = units.map((unit) => unit.id);
     let lessonsQuery = supabase
       .from("lessons")
       .select(
@@ -255,17 +265,19 @@ async function getTeacherData(
       )
       .order("position")
       .limit(DETAIL_LIMIT);
-    if (classId) {
-      unitsQuery = unitsQuery.eq("class_id", classId);
+    let lessonsResult;
+    if (unitPosition !== undefined && unitIds.length) {
+      lessonsResult = await lessonsQuery.in("unit_id", unitIds);
+    } else if (unitPosition !== undefined) {
+      lessonsResult = { data: [], error: null };
+    } else if (classId) {
       lessonsQuery = lessonsQuery.eq("class_id", classId);
+      lessonsResult = await lessonsQuery;
+    } else {
+      lessonsResult = await lessonsQuery;
     }
+    if (lessonsResult.error) throw new Error("Lesson plans could not be loaded.");
 
-    const [unitsResult, lessonsResult] = await Promise.all([unitsQuery, lessonsQuery]);
-    if (unitsResult.error || lessonsResult.error) {
-      throw new Error("Curriculum and lesson plans could not be loaded.");
-    }
-    const units = unitsResult.data ?? [];
-    const unitIds = units.map((unit) => unit.id);
     const topicsResult = unitIds.length
       ? await supabase
           .from("topics")
@@ -445,12 +457,39 @@ export function createTeacherDataGetHandler(
       if (section && (section.length > 64 || /[\r\n]/.test(section))) {
         return jsonError(400, "invalid_section", "The class section is invalid.");
       }
+      const unitPositionValue = parameters.get("unitPosition");
+      let unitPosition: number | undefined;
+      if (unitPositionValue !== null) {
+        if (!/^[1-9]\d{0,3}$/.test(unitPositionValue)) {
+          return jsonError(
+            400,
+            "invalid_unit_position",
+            "The curriculum unit position must be a positive whole number.",
+          );
+        }
+        if (resource !== "curriculum") {
+          return jsonError(
+            400,
+            "invalid_unit_position",
+            "A unit position can only be used when reading curriculum.",
+          );
+        }
+        if (!className) {
+          return jsonError(
+            400,
+            "class_required",
+            "A class name is required when requesting a specific curriculum unit.",
+          );
+        }
+        unitPosition = Number(unitPositionValue);
+      }
       const data = await getTeacherData(
         context.supabase,
         resource,
         context.userId,
         className || undefined,
         section || undefined,
+        unitPosition,
       );
       return Response.json({ resource, data });
     } catch (error) {
