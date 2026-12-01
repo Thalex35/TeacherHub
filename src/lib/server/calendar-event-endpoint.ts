@@ -89,16 +89,16 @@ function isTeacherProfileRows(value: unknown): value is { account_status: string
   );
 }
 
-export function isApprovedTeacherProfile(
+export function isApprovedAssistantProfile(
   value: unknown,
-): value is { account_status: "approved"; role: "user" } {
+): value is { account_status: "approved"; role: "user" | "admin" } {
   return (
     typeof value === "object" &&
     value !== null &&
     "account_status" in value &&
     value.account_status === "approved" &&
     "role" in value &&
-    value.role === "user"
+    (value.role === "user" || value.role === "admin")
   );
 }
 
@@ -169,12 +169,12 @@ export async function authenticateCalendarRequest(
     );
   }
   const profile = profileRows[0];
-  if (!profile || !isApprovedTeacherProfile(profile)) {
+  if (!profile || !isApprovedAssistantProfile(profile)) {
     throw new CalendarEventEndpointError(
       403,
-      profile?.role === "admin" ? "teacher_access_required" : "account_not_approved",
-      profile?.role === "admin"
-        ? "Teacher Desk AI is available only to teacher accounts."
+      profile?.account_status === "approved" ? "assistant_access_required" : "account_not_approved",
+      profile?.account_status === "approved"
+        ? "This account cannot access Teacher Desk AI."
         : "This account is not approved.",
     );
   }
