@@ -72,6 +72,23 @@ class EmptyResponseModel extends BaseLlm {
   }
 }
 
+class ErrorResponseModel extends BaseLlm {
+  constructor() {
+    super({ model: "teacherhub-error-response-test" });
+  }
+
+  async *generateContentAsync() {
+    yield {
+      errorCode: "SAFETY",
+      errorMessage: "Sensitive provider details must not be shown to the teacher.",
+    };
+  }
+
+  async connect() {
+    throw new Error("The test model does not support live connections.");
+  }
+}
+
 function createHarness({ model = new ScriptedModel() } = {}) {
   const writes = [];
   const sessionService = new InMemorySessionService();
@@ -174,6 +191,18 @@ test("an empty model response is surfaced as a retryable assistant error", async
     body.messages.some((message) => message.role === "assistant"),
     false,
   );
+});
+
+test("a model response error code is surfaced without its provider message", async () => {
+  const { handler } = createHarness({ model: new ErrorResponseModel() });
+
+  const response = await handler(makeRequest({ message: "Hello" }));
+  const body = await response.json();
+
+  assert.equal(response.status, 502);
+  assert.equal(body.code, "model_response_error");
+  assert.match(body.error, /SAFETY/);
+  assert.doesNotMatch(body.error, /Sensitive provider details/);
 });
 
 async function startConfirmation(handler) {

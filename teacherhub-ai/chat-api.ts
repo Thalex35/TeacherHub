@@ -284,6 +284,19 @@ function hasAssistantText(events: Event[], afterEventCount: number): boolean {
     );
 }
 
+function getModelResponseError(events: Event[], afterEventCount: number): string | undefined {
+  const errorEvent = events
+    .slice(afterEventCount)
+    .find(
+      (event) =>
+        event.author === AGENT_NAME &&
+        typeof event.errorCode === "string" &&
+        event.errorCode.length > 0,
+    );
+  if (!errorEvent || !errorEvent.errorCode) return undefined;
+  return /^[A-Z0-9_]{1,40}$/.test(errorEvent.errorCode) ? errorEvent.errorCode : "UNKNOWN_ERROR";
+}
+
 function hasSuccessfulMemoryChange(events: Event[], afterEventCount: number): boolean {
   return events.slice(afterEventCount).some((event) =>
     (event.content?.parts ?? []).some((part) => {
@@ -673,6 +686,7 @@ export function createAiChatHandler(
       const dataChanged = getDataChanged(updatedSession.events, eventCountBeforeTurn);
       const memoryChanged = hasSuccessfulMemoryChange(updatedSession.events, eventCountBeforeTurn);
       const pendingConfirmations = getPendingConfirmations(updatedSession.events);
+      const modelResponseError = getModelResponseError(updatedSession.events, eventCountBeforeTurn);
       const emptyAssistantResponse =
         !runError &&
         pendingConfirmations.length === 0 &&
@@ -697,24 +711,40 @@ export function createAiChatHandler(
       };
 
       if (turnFailed && !changeApplied) {
-        console.error(
-          `[teacherhub-ai] turn failed (${runError instanceof Error ? runError.name : "empty assistant response"})`,
-        );
+        const failureReason = runError
+          ? runError instanceof Error
+            ? runError.name
+            : "unknown error"
+          : modelResponseError
+            ? `model response ${modelResponseError}`
+            : "empty assistant response";
+        console.error(`[teacherhub-ai] turn failed (${failureReason})`);
         return Response.json(
           {
             ...response,
-            error: emptyAssistantResponse
-              ? "Teacher Desk AI did not return a response. Please retry."
-              : "The assistant could not finish this turn.",
-            code: emptyAssistantResponse ? "empty_assistant_response" : "turn_failed",
+            error: modelResponseError
+              ? `The AI provider returned an error (${modelResponseError}). Please retry.`
+              : emptyAssistantResponse
+                ? "Teacher Desk AI did not return a response. Please retry."
+                : "The assistant could not finish this turn.",
+            code: runError
+              ? "turn_failed"
+              : modelResponseError
+                ? "model_response_error"
+                : "empty_assistant_response",
           },
           { status: 502 },
         );
       }
       if (turnFailed) {
-        console.error(
-          `[teacherhub-ai] post-write turn failed (${runError instanceof Error ? runError.name : "empty assistant response"})`,
-        );
+        const failureReason = runError
+          ? runError instanceof Error
+            ? runError.name
+            : "unknown error"
+          : modelResponseError
+            ? `model response ${modelResponseError}`
+            : "empty assistant response";
+        console.error(`[teacherhub-ai] post-write turn failed (${failureReason})`);
       }
       return Response.json(response);
     });
