@@ -36,7 +36,7 @@ const parameters = z
     unitPosition: z
       .number()
       .int()
-      .positive()
+      .min(1)
       .optional()
       .describe(
         "For a question about a numbered curriculum unit, use its 1-based position to load only that unit and its topics and lessons.",
