@@ -104,6 +104,39 @@ test("the assistant reads authenticated curriculum context before answering", as
   assert.match(body.messages.at(-1).text, /based on your curriculum/);
 });
 
+test("the assistant searches owner-scoped memories and prior conversations", async () => {
+  const model = new ToolCallingModel(
+    "search_teacher_context",
+    { query: "fractions", source: "all" },
+    "You previously planned a fractions unit.",
+  );
+  const requests = [];
+  const handler = createHarness({
+    model,
+    fetchImplementation: async (url, init) => {
+      requests.push({ url: String(url), init });
+      return Response.json({
+        memories: [{ category: "project", title: "Fractions unit" }],
+        conversations: [{ session_id: "conversation-1", title: "Fractions" }],
+      });
+    },
+  });
+
+  const response = await handler(
+    createRequest({ message: "Can we continue the fractions project we discussed?" }),
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(requests.length, 1);
+  assert.equal(
+    requests[0].url,
+    "https://teacherhub.test/api/ai/teacher-context?source=all&query=fractions",
+  );
+  assert.equal(requests[0].init.headers.authorization, `Bearer ${accessToken}`);
+  assert.match(body.messages.at(-1).text, /fractions unit/);
+});
+
 test("theme changes pause for approval and only return an action after confirmation", async () => {
   const model = new ToolCallingModel("set_theme", { theme: "dark" }, "Your display theme is dark.");
   const handler = createHarness({

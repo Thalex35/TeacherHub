@@ -53,7 +53,10 @@ type ChatRequest = z.infer<typeof chatRequestSchema>;
 type AuthenticatedChatContext = AuthenticatedCalendarRequest;
 
 type ChatAgentOptions = Required<
-  Pick<AuthenticatedAgentOptions, "accessToken" | "teacherHubBaseUrl">
+  Pick<
+    AuthenticatedAgentOptions,
+    "accessToken" | "userId" | "teacherHubBaseUrl" | "confirmationSecret"
+  >
 > &
   Pick<AuthenticatedAgentOptions, "fetchImplementation" | "model">;
 
@@ -596,7 +599,9 @@ export function createAiChatHandler(
       const eventCountBeforeTurn = currentSession.events.length;
       const agent = dependencies.createAgent({
         accessToken: authenticated.accessToken,
+        userId: authenticated.userId,
         teacherHubBaseUrl: trustedBaseUrl,
+        confirmationSecret: dependencies.serviceToken ?? "",
         ...(dependencies.fetchImplementation
           ? { fetchImplementation: dependencies.fetchImplementation }
           : {}),

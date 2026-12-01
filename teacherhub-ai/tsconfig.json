@@ -23,7 +23,10 @@
     "tools/**/*.ts",
     "../src/lib/server/calendar-event-endpoint.ts",
     "../src/lib/server/calendar-event-service.ts",
+    "../src/lib/server/teacher-ai-confirmation.ts",
+    "../src/lib/server/teacher-ai-context-endpoint.ts",
     "../src/lib/server/teacher-data-endpoint.ts",
+    "../src/lib/server/teacher-settings-endpoint.ts",
     "../src/lib/types.ts",
     "../src/integrations/supabase/types.ts"
   ]

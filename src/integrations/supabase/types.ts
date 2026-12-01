@@ -76,6 +76,115 @@ export type Database = {
           },
         ];
       };
+      teacher_ai_conversation_search: {
+        Row: {
+          app_name: string;
+          content: string;
+          created_at: string;
+          event_id: string;
+          owner_id: string;
+          role: string;
+          search_vector: string;
+          session_id: string;
+        };
+        Insert: {
+          app_name: string;
+          content: string;
+          created_at?: string;
+          event_id: string;
+          owner_id?: string;
+          role: string;
+          session_id: string;
+        };
+        Update: {
+          app_name?: string;
+          content?: string;
+          created_at?: string;
+          event_id?: string;
+          owner_id?: string;
+          role?: string;
+          session_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "teacher_ai_conversation_search_session_fkey";
+            columns: ["app_name", "owner_id", "session_id"];
+            isOneToOne: false;
+            referencedRelation: "teacher_ai_conversations";
+            referencedColumns: ["app_name", "owner_id", "id"];
+          },
+        ];
+      };
+      teacher_ai_memories: {
+        Row: {
+          category: string;
+          content: string;
+          created_at: string;
+          id: string;
+          idempotency_key: string;
+          owner_id: string;
+          search_vector: string;
+          title: string;
+          updated_at: string;
+        };
+        Insert: {
+          category: string;
+          content: string;
+          created_at?: string;
+          id?: string;
+          idempotency_key: string;
+          owner_id?: string;
+          title: string;
+          updated_at?: string;
+        };
+        Update: {
+          category?: string;
+          content?: string;
+          created_at?: string;
+          id?: string;
+          idempotency_key?: string;
+          owner_id?: string;
+          title?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      teacher_ai_operation_audit: {
+        Row: {
+          created_at: string;
+          id: string;
+          idempotency_key: string;
+          operation: string;
+          owner_id: string;
+          payload_hash: string;
+          status: string;
+          target_id: string | null;
+          tool_name: string;
+        };
+        Insert: {
+          created_at?: string;
+          id?: string;
+          idempotency_key: string;
+          operation: string;
+          owner_id?: string;
+          payload_hash: string;
+          status?: string;
+          target_id?: string | null;
+          tool_name: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          idempotency_key?: string;
+          operation?: string;
+          owner_id?: string;
+          payload_hash?: string;
+          status?: string;
+          target_id?: string | null;
+          tool_name?: string;
+        };
+        Relationships: [];
+      };
       quick_notes: {
         Row: {
           created_at: string;
@@ -1028,6 +1137,17 @@ export type Database = {
           next_updated_at: string;
         };
         Returns: undefined;
+      };
+      search_teacher_ai_conversations: {
+        Args: { result_limit?: number; search_query: string };
+        Returns: {
+          created_at: string;
+          excerpt: string;
+          rank: number;
+          role: string;
+          session_id: string;
+          title: string;
+        }[];
       };
       update_my_profile_name: {
         Args: { next_full_name: string };

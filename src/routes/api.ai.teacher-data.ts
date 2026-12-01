@@ -10,6 +10,7 @@ const handleTeacherDataGet = createTeacherDataGetHandler({
 });
 const handleTeacherSettingsPost = createTeacherSettingsPostHandler({
   authenticate: (request) => authenticateCalendarRequest(request, env),
+  confirmationSecret: env.TEACHERHUB_AI_SERVICE_TOKEN,
 });
 
 export const Route = createFileRoute("/api/ai/teacher-data")({

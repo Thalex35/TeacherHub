@@ -6,6 +6,7 @@ import {
   createCalendarEvent,
   type CalendarEventRepository,
 } from "./calendar-event-service.ts";
+import { hashTeacherAiPayload, verifyTeacherAiConfirmation } from "./teacher-ai-confirmation.ts";
 
 export class CalendarEventEndpointError extends Error {
   readonly status: number;
@@ -30,6 +31,7 @@ export type AuthenticatedCalendarRequest = {
 export type CalendarEventEndpointDependencies = {
   authenticate: (request: Request) => Promise<AuthenticatedCalendarRequest>;
   createRepository: (context: AuthenticatedCalendarRequest) => CalendarEventRepository;
+  confirmationSecret: string | undefined;
   isWriteEnabled?: () => boolean;
 };
 
@@ -72,7 +74,7 @@ function createUserScopedClient(url: string, publishableKey: string, accessToken
   });
 }
 
-function isProfileStatusRows(value: unknown): value is { account_status: string }[] {
+function isTeacherProfileRows(value: unknown): value is { account_status: string; role: string }[] {
   return (
     Array.isArray(value) &&
     value.every(
@@ -80,9 +82,37 @@ function isProfileStatusRows(value: unknown): value is { account_status: string 
         typeof row === "object" &&
         row !== null &&
         "account_status" in row &&
-        typeof row.account_status === "string",
+        typeof row.account_status === "string" &&
+        "role" in row &&
+        typeof row.role === "string",
     )
   );
+}
+
+export function isApprovedTeacherProfile(
+  value: unknown,
+): value is { account_status: "approved"; role: "user" } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "account_status" in value &&
+    value.account_status === "approved" &&
+    "role" in value &&
+    value.role === "user"
+  );
+}
+
+function getUuidId(value: unknown): string | null {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("id" in value) ||
+    typeof value.id !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.id)
+  ) {
+    return null;
+  }
+  return value.id;
 }
 
 export async function authenticateCalendarRequest(
@@ -114,7 +144,7 @@ export async function authenticateCalendarRequest(
   }
 
   const profileUrl = new URL("/rest/v1/profiles", supabaseUrl);
-  profileUrl.searchParams.set("select", "account_status");
+  profileUrl.searchParams.set("select", "account_status,role");
   profileUrl.searchParams.set("id", `eq.${userId}`);
   const profileResponse = await fetch(profileUrl, {
     headers: {
@@ -131,7 +161,7 @@ export async function authenticateCalendarRequest(
   }
 
   const profileRows: unknown = await profileResponse.json();
-  if (!isProfileStatusRows(profileRows) || profileRows.length !== 1) {
+  if (!isTeacherProfileRows(profileRows) || profileRows.length !== 1) {
     throw new CalendarEventEndpointError(
       403,
       "account_not_approved",
@@ -139,11 +169,13 @@ export async function authenticateCalendarRequest(
     );
   }
   const profile = profileRows[0];
-  if (!profile || profile.account_status !== "approved") {
+  if (!profile || !isApprovedTeacherProfile(profile)) {
     throw new CalendarEventEndpointError(
       403,
-      "account_not_approved",
-      "This account is not approved.",
+      profile?.role === "admin" ? "teacher_access_required" : "account_not_approved",
+      profile?.role === "admin"
+        ? "Teacher Desk AI is available only to teacher accounts."
+        : "This account is not approved.",
     );
   }
 
@@ -226,9 +258,88 @@ export function createCalendarEventPostHandler(
       if (!idempotencyKey) {
         return jsonError(400, "invalid_idempotency_key", "An idempotency key is required.");
       }
+      if (
+        !(await verifyTeacherAiConfirmation(
+          dependencies.confirmationSecret,
+          request.headers.get("x-teacherhub-ai-confirmation"),
+          context.userId,
+          "create_calendar_event",
+          idempotencyKey,
+          input,
+        ))
+      ) {
+        return jsonError(
+          403,
+          "confirmation_required",
+          "A confirmed assistant request is required to create a calendar event.",
+        );
+      }
+
+      const payloadHash = await hashTeacherAiPayload(input);
+      const { data: existingAudit, error: auditLookupError } = await context.supabase
+        .from("teacher_ai_operation_audit")
+        .select("tool_name,payload_hash,status")
+        .eq("idempotency_key", idempotencyKey)
+        .maybeSingle();
+      if (auditLookupError) throw new Error("The calendar operation history could not be loaded.");
+      if (existingAudit) {
+        if (
+          existingAudit.tool_name !== "create_calendar_event" ||
+          existingAudit.payload_hash !== payloadHash
+        ) {
+          return jsonError(
+            409,
+            "idempotency_conflict",
+            "This assistant operation key was already used.",
+          );
+        }
+        if (existingAudit.status !== "succeeded") {
+          return jsonError(
+            409,
+            "operation_incomplete",
+            "The earlier calendar operation did not complete.",
+          );
+        }
+      }
 
       const repository = dependencies.createRepository(context);
       const event = await createCalendarEvent(input, repository, idempotencyKey);
+      if (!existingAudit) {
+        const { error: auditInsertError } = await context.supabase
+          .from("teacher_ai_operation_audit")
+          .insert({
+            idempotency_key: idempotencyKey,
+            tool_name: "create_calendar_event",
+            operation: "create",
+            payload_hash: payloadHash,
+            target_id: getUuidId(event),
+            status: "succeeded",
+          });
+        if (auditInsertError) {
+          if (auditInsertError.code === "23505") {
+            const { data: concurrentAudit, error: concurrentAuditError } = await context.supabase
+              .from("teacher_ai_operation_audit")
+              .select("tool_name,payload_hash,status")
+              .eq("idempotency_key", idempotencyKey)
+              .maybeSingle();
+            if (
+              !concurrentAudit ||
+              concurrentAuditError ||
+              concurrentAudit.tool_name !== "create_calendar_event" ||
+              concurrentAudit.payload_hash !== payloadHash ||
+              concurrentAudit.status !== "succeeded"
+            ) {
+              return jsonError(
+                409,
+                "idempotency_conflict",
+                "This assistant operation key was already used.",
+              );
+            }
+          } else {
+            throw new Error("The calendar operation could not be audited.");
+          }
+        }
+      }
       return Response.json({ event }, { status: 201 });
     } catch (error) {
       if (error instanceof CalendarEventEndpointError) {

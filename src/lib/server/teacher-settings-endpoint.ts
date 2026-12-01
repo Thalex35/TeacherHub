@@ -4,16 +4,18 @@ import {
   teacherSettingsChangeSchema,
   type TeacherSettingsChange,
 } from "../ai/teacher-settings-contracts.ts";
+import { hashTeacherAiPayload, verifyTeacherAiConfirmation } from "./teacher-ai-confirmation.ts";
 
 const MAX_BODY_BYTES = 16_384;
 
 class TeacherSettingsEndpointError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-  ) {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
     super(message);
+    this.status = status;
+    this.code = code;
     this.name = "TeacherSettingsEndpointError";
   }
 }
@@ -372,7 +374,38 @@ async function applySettingsChange(
 
 export type TeacherSettingsEndpointDependencies = {
   authenticate: (request: Request) => Promise<AuthenticatedCalendarRequest>;
+  confirmationSecret: string | undefined;
 };
+
+async function findTeacherSettingsAudit(
+  context: AuthenticatedCalendarRequest,
+  idempotencyKey: string,
+) {
+  const { data, error } = await context.supabase
+    .from("teacher_ai_operation_audit")
+    .select("tool_name,operation,payload_hash,status")
+    .eq("idempotency_key", idempotencyKey)
+    .maybeSingle();
+  if (error) throw new Error("The assistant operation history could not be loaded.");
+  return data;
+}
+
+function replayTeacherSettingsAudit(
+  audit: NonNullable<Awaited<ReturnType<typeof findTeacherSettingsAudit>>>,
+  payloadHash: string,
+): Response {
+  if (audit.tool_name !== "manage_teacherhub_settings" || audit.payload_hash !== payloadHash) {
+    return jsonError(409, "idempotency_conflict", "This assistant operation key was already used.");
+  }
+  if (audit.status === "succeeded") {
+    return Response.json({ dataChanged: false, operation: audit.operation });
+  }
+  return jsonError(
+    409,
+    audit.status === "started" ? "operation_in_progress" : "operation_failed",
+    "The earlier settings operation did not complete. Confirm a new request to try again.",
+  );
+}
 
 export function createTeacherSettingsPostHandler(
   dependencies: TeacherSettingsEndpointDependencies,
@@ -406,11 +439,79 @@ export function createTeacherSettingsPostHandler(
       return jsonError(400, "invalid_change", "The requested TeacherHub change is invalid.");
     }
 
+    let context: AuthenticatedCalendarRequest | undefined;
+    let idempotencyKey: string | undefined;
+    let auditStarted = false;
     try {
-      const context = await dependencies.authenticate(request);
+      context = await dependencies.authenticate(request);
+      idempotencyKey = request.headers.get("idempotency-key") ?? undefined;
+      if (!idempotencyKey || !/^[a-f0-9]{64}$/.test(idempotencyKey)) {
+        return jsonError(400, "invalid_idempotency_key", "A valid idempotency key is required.");
+      }
+      if (
+        !(await verifyTeacherAiConfirmation(
+          dependencies.confirmationSecret,
+          request.headers.get("x-teacherhub-ai-confirmation"),
+          context.userId,
+          "manage_teacherhub_settings",
+          idempotencyKey,
+          parsedInput.data,
+        ))
+      ) {
+        return jsonError(
+          403,
+          "confirmation_required",
+          "A confirmed assistant request is required to change TeacherHub settings.",
+        );
+      }
+
+      const payloadHash = await hashTeacherAiPayload(parsedInput.data);
+      const existingAudit = await findTeacherSettingsAudit(context, idempotencyKey);
+      if (existingAudit) return replayTeacherSettingsAudit(existingAudit, payloadHash);
+
+      const { error: auditInsertError } = await context.supabase
+        .from("teacher_ai_operation_audit")
+        .insert({
+          idempotency_key: idempotencyKey,
+          tool_name: "manage_teacherhub_settings",
+          operation: parsedInput.data.operation,
+          payload_hash: payloadHash,
+          status: "started",
+        });
+      if (auditInsertError) {
+        if (auditInsertError.code === "23505") {
+          const concurrentAudit = await findTeacherSettingsAudit(context, idempotencyKey);
+          if (concurrentAudit) return replayTeacherSettingsAudit(concurrentAudit, payloadHash);
+        }
+        throw new Error("The settings operation could not be recorded.");
+      }
+      auditStarted = true;
+
       await applySettingsChange(context, parsedInput.data);
+      const { data: completedAudit, error: completionError } = await context.supabase
+        .from("teacher_ai_operation_audit")
+        .update({ status: "succeeded" })
+        .eq("idempotency_key", idempotencyKey)
+        .select("id")
+        .maybeSingle();
+      if (completionError || !completedAudit) {
+        throw new Error("The settings operation result could not be recorded.");
+      }
       return Response.json({ dataChanged: true, operation: parsedInput.data.operation });
     } catch (error) {
+      if (context && idempotencyKey && auditStarted) {
+        try {
+          const { error: auditError } = await context.supabase
+            .from("teacher_ai_operation_audit")
+            .update({ status: "failed" })
+            .eq("idempotency_key", idempotencyKey);
+          if (auditError) throw auditError;
+        } catch (auditError) {
+          console.error(
+            `[teacher-settings] audit update failed (${auditError instanceof Error ? auditError.name : "unknown error"})`,
+          );
+        }
+      }
       if (error instanceof CalendarEventEndpointError) {
         return jsonError(error.status, error.code, error.message);
       }
