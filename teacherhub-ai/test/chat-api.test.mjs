@@ -58,8 +58,21 @@ class ScriptedModel extends BaseLlm {
   }
 }
 
-function createHarness() {
-  const model = new ScriptedModel();
+class EmptyResponseModel extends BaseLlm {
+  constructor() {
+    super({ model: "teacherhub-empty-response-test" });
+  }
+
+  async *generateContentAsync() {
+    yield { content: { role: "model", parts: [] }, turnComplete: true };
+  }
+
+  async connect() {
+    throw new Error("The test model does not support live connections.");
+  }
+}
+
+function createHarness({ model = new ScriptedModel() } = {}) {
   const writes = [];
   const sessionService = new InMemorySessionService();
   const handler = createAiChatHandler({
@@ -147,6 +160,21 @@ function makeHistoryRequest(path, method = "GET", token = accessToken) {
     },
   });
 }
+
+test("an empty model response is surfaced as a retryable assistant error", async () => {
+  const { handler } = createHarness({ model: new EmptyResponseModel() });
+
+  const response = await handler(makeRequest({ message: "What is the third curriculum unit?" }));
+  const body = await response.json();
+
+  assert.equal(response.status, 502);
+  assert.equal(body.code, "empty_assistant_response");
+  assert.match(body.error, /did not return a response/);
+  assert.equal(
+    body.messages.some((message) => message.role === "assistant"),
+    false,
+  );
+});
 
 async function startConfirmation(handler) {
   const response = await handler(

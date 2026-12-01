@@ -21,6 +21,7 @@ const AGENT_NAME = "teacherhub_assistant";
 const MAX_BODY_BYTES = 16_384;
 const MAX_MESSAGE_LENGTH = 4_000;
 const MAX_SESSION_EVENTS = 300;
+const MAX_TURN_DURATION_MS = 90_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_REQUESTS = 30;
 
@@ -269,6 +270,33 @@ function getDataChanged(events: Event[], afterEventCount: number): boolean {
     }
   }
   return false;
+}
+
+function hasAssistantText(events: Event[], afterEventCount: number): boolean {
+  return events
+    .slice(afterEventCount)
+    .some(
+      (event) =>
+        event.author === AGENT_NAME &&
+        (event.content?.parts ?? []).some(
+          (part) => typeof part.text === "string" && part.text.trim().length > 0,
+        ),
+    );
+}
+
+function hasSuccessfulMemoryChange(events: Event[], afterEventCount: number): boolean {
+  return events.slice(afterEventCount).some((event) =>
+    (event.content?.parts ?? []).some((part) => {
+      const response = part.functionResponse;
+      if (response?.name !== "manage_teacher_memory") return false;
+      const result = response.response;
+      return (
+        typeof result === "object" &&
+        result !== null &&
+        ("memory" in result || ("deleted" in result && result["deleted"] === true))
+      );
+    }),
+  );
 }
 
 function withLock<T>(
@@ -619,6 +647,7 @@ export function createAiChatHandler(
           userId: authenticated.userId,
           sessionId: session.id,
           newMessage,
+          abortSignal: AbortSignal.timeout(MAX_TURN_DURATION_MS),
         })) {
           // The session service records each event for the response and next turn.
         }
@@ -642,37 +671,49 @@ export function createAiChatHandler(
       const createdEvents = getCreatedEvents(updatedSession.events, eventCountBeforeTurn);
       const clientActions = getClientActions(updatedSession.events, eventCountBeforeTurn);
       const dataChanged = getDataChanged(updatedSession.events, eventCountBeforeTurn);
+      const memoryChanged = hasSuccessfulMemoryChange(updatedSession.events, eventCountBeforeTurn);
+      const pendingConfirmations = getPendingConfirmations(updatedSession.events);
+      const emptyAssistantResponse =
+        !runError &&
+        pendingConfirmations.length === 0 &&
+        !hasAssistantText(updatedSession.events, eventCountBeforeTurn);
+      const turnFailed = Boolean(runError) || emptyAssistantResponse;
+      const changeApplied =
+        createdEvents.length > 0 || clientActions.length > 0 || dataChanged || memoryChanged;
       const response = {
         sessionId: session.id,
         messages: getTranscript(updatedSession.events),
-        pendingConfirmations: getPendingConfirmations(updatedSession.events),
+        pendingConfirmations,
         createdEvents,
         clientActions,
         dataChanged,
-        ...(runError
+        ...(turnFailed
           ? {
-              warning:
-                createdEvents.length > 0
-                  ? "The event was saved, but the assistant response did not finish."
-                  : dataChanged
-                    ? "The settings were saved, but the assistant response did not finish. Check the settings before retrying."
-                    : "The assistant could not finish this turn. You can retry safely.",
+              warning: changeApplied
+                ? "A confirmed change was applied, but the assistant response did not finish. Verify it before retrying."
+                : "The assistant could not finish this turn. You can retry safely.",
             }
           : {}),
       };
 
-      if (runError && createdEvents.length === 0 && !dataChanged) {
+      if (turnFailed && !changeApplied) {
         console.error(
-          `[teacherhub-ai] turn failed (${runError instanceof Error ? runError.name : "unknown error"})`,
+          `[teacherhub-ai] turn failed (${runError instanceof Error ? runError.name : "empty assistant response"})`,
         );
         return Response.json(
-          { ...response, error: "The assistant could not finish this turn.", code: "turn_failed" },
+          {
+            ...response,
+            error: emptyAssistantResponse
+              ? "Teacher Desk AI did not return a response. Please retry."
+              : "The assistant could not finish this turn.",
+            code: emptyAssistantResponse ? "empty_assistant_response" : "turn_failed",
+          },
           { status: 502 },
         );
       }
-      if (runError) {
+      if (turnFailed) {
         console.error(
-          `[teacherhub-ai] post-write turn failed (${runError instanceof Error ? runError.name : "unknown error"})`,
+          `[teacherhub-ai] post-write turn failed (${runError instanceof Error ? runError.name : "empty assistant response"})`,
         );
       }
       return Response.json(response);
