@@ -1,6 +1,7 @@
 import { FunctionTool } from "@google/adk";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { signTeacherAiConfirmation } from "../../src/lib/server/teacher-ai-confirmation.ts";
 
 const eventParameters = z
   .object({
@@ -33,7 +34,9 @@ export type CreateCalendarEventInput = z.infer<typeof eventParameters>;
 
 export type CalendarEventToolOptions = {
   accessToken?: string;
+  userId?: string;
   teacherHubBaseUrl?: string;
+  confirmationSecret?: string;
   fetchImplementation?: typeof fetch;
 };
 
@@ -98,6 +101,8 @@ type ToolRunRequest = Parameters<FunctionTool<typeof eventParameters>["runAsync"
 class ConfirmationGatedCalendarEventTool extends FunctionTool<typeof eventParameters> {
   private readonly accessToken: string | undefined;
   private readonly teacherHubBaseUrl: string | undefined;
+  private readonly userId: string | undefined;
+  private readonly confirmationSecret: string | undefined;
 
   constructor(options: CalendarEventToolOptions) {
     const fetchImplementation = options.fetchImplementation ?? fetch;
@@ -110,12 +115,27 @@ class ConfirmationGatedCalendarEventTool extends FunctionTool<typeof eventParame
         "Never invent a class, section, date, time, or event type.",
       parameters: eventParameters,
       execute: async (input, toolContext) => {
-        if (!options.accessToken || !options.teacherHubBaseUrl) {
+        if (
+          !options.accessToken ||
+          !options.userId ||
+          !options.teacherHubBaseUrl ||
+          !options.confirmationSecret
+        ) {
           throw new Error("An authenticated TeacherHub request context is required.");
         }
         if (!toolContext?.functionCallId) {
           throw new Error("The calendar event call has no idempotency context.");
         }
+        const idempotencyKey = createHash("sha256")
+          .update(toolContext.functionCallId)
+          .digest("hex");
+        const confirmation = await signTeacherAiConfirmation(
+          options.confirmationSecret,
+          options.userId,
+          "create_calendar_event",
+          idempotencyKey,
+          input,
+        );
 
         const endpoint = new URL("/api/ai/calendar-events", options.teacherHubBaseUrl);
         const isLocalHttp =
@@ -130,9 +150,8 @@ class ConfirmationGatedCalendarEventTool extends FunctionTool<typeof eventParame
           headers: {
             authorization: `Bearer ${options.accessToken}`,
             "content-type": "application/json",
-            "idempotency-key": createHash("sha256")
-              .update(toolContext.functionCallId)
-              .digest("hex"),
+            "idempotency-key": idempotencyKey,
+            "x-teacherhub-ai-confirmation": confirmation,
           },
           body: JSON.stringify(input),
         });
@@ -153,15 +172,19 @@ class ConfirmationGatedCalendarEventTool extends FunctionTool<typeof eventParame
 
     this.accessToken = options.accessToken;
     this.teacherHubBaseUrl = options.teacherHubBaseUrl;
+    this.userId = options.userId;
+    this.confirmationSecret = options.confirmationSecret;
   }
 
   override async checkRequireConfirmation(): Promise<boolean> {
-    return Boolean(this.accessToken && this.teacherHubBaseUrl);
+    return Boolean(
+      this.accessToken && this.userId && this.teacherHubBaseUrl && this.confirmationSecret,
+    );
   }
 
   override async runAsync(request: ToolRunRequest): Promise<unknown> {
     const input = eventParameters.parse(request.args);
-    if (!this.accessToken || !this.teacherHubBaseUrl) {
+    if (!this.accessToken || !this.userId || !this.teacherHubBaseUrl || !this.confirmationSecret) {
       return super.runAsync(request);
     }
 

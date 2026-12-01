@@ -3,15 +3,64 @@ import { randomBytes } from "node:crypto";
 import test from "node:test";
 
 import { createCalendarEventTool } from "../tools/create-calendar-event.ts";
+import { signTeacherAiConfirmation } from "../../src/lib/server/teacher-ai-confirmation.ts";
 import {
   CalendarEventEndpointError,
   createCalendarEventPostHandler,
+  isApprovedTeacherProfile,
 } from "../../src/lib/server/calendar-event-endpoint.ts";
 
 const activeClasses = [
   { id: "class-7a", name: "Grade 7", section: "A", subject_id: "subject-informatics" },
   { id: "class-8a", name: "Grade 8", section: "A", subject_id: "subject-math" },
 ];
+const confirmationSecret = "test-teacherhub-ai-confirmation-secret";
+
+class FakeAuditQuery {
+  constructor(audits) {
+    this.audits = audits;
+    this.operation = "select";
+    this.key = undefined;
+    this.values = undefined;
+  }
+
+  select() {
+    return this;
+  }
+
+  eq(_column, value) {
+    this.key = value;
+    return this;
+  }
+
+  insert(values) {
+    this.operation = "insert";
+    this.values = values;
+    return this;
+  }
+
+  execute() {
+    if (this.operation === "insert") {
+      if (this.audits.some((audit) => audit.idempotency_key === this.values.idempotency_key)) {
+        return { data: null, error: { code: "23505" } };
+      }
+      this.audits.push(this.values);
+      return { data: this.values, error: null };
+    }
+    return {
+      data: this.audits.find((audit) => audit.idempotency_key === this.key) ?? null,
+      error: null,
+    };
+  }
+
+  maybeSingle() {
+    return Promise.resolve(this.execute());
+  }
+
+  then(resolve, reject) {
+    return Promise.resolve(this.execute()).then(resolve, reject);
+  }
+}
 
 function eventInput(overrides = {}) {
   return {
@@ -27,6 +76,7 @@ function eventInput(overrides = {}) {
 
 function createHarness({ classes = activeClasses, calendarWritesEnabled = true } = {}) {
   const calendarEvents = [];
+  const operationAudits = [];
   let authenticateCalls = 0;
   const repository = {
     async listAccessibleActiveClasses() {
@@ -48,6 +98,7 @@ function createHarness({ classes = activeClasses, calendarWritesEnabled = true }
 
   const handler = createCalendarEventPostHandler({
     isWriteEnabled: () => calendarWritesEnabled,
+    confirmationSecret,
     async authenticate(request) {
       authenticateCalls += 1;
       const authorization = request.headers.get("authorization");
@@ -65,7 +116,15 @@ function createHarness({ classes = activeClasses, calendarWritesEnabled = true }
           "A valid bearer token is required.",
         );
       }
-      return { userId: "teacher-1", supabase: {} };
+      return {
+        userId: "teacher-1",
+        supabase: {
+          from(table) {
+            assert.equal(table, "teacher_ai_operation_audit");
+            return new FakeAuditQuery(operationAudits);
+          },
+        },
+      };
     },
     createRepository() {
       return repository;
@@ -76,13 +135,14 @@ function createHarness({ classes = activeClasses, calendarWritesEnabled = true }
     handler,
     repository,
     calendarEvents,
+    operationAudits,
     get authenticateCalls() {
       return authenticateCalls;
     },
   };
 }
 
-function post(
+async function post(
   handler,
   payload,
   token = "approved-token",
@@ -93,10 +153,33 @@ function post(
     "idempotency-key": idempotencyKey,
   };
   if (token) headers.authorization = `Bearer ${token}`;
+  if (token) {
+    headers["x-teacherhub-ai-confirmation"] = await signTeacherAiConfirmation(
+      confirmationSecret,
+      "teacher-1",
+      "create_calendar_event",
+      idempotencyKey,
+      payload,
+    );
+  }
   return handler(
     new Request("https://teacherhub.test/api/ai/calendar-events", {
       method: "POST",
       headers,
+      body: JSON.stringify(payload),
+    }),
+  );
+}
+
+function postWithoutConfirmation(handler, payload) {
+  return handler(
+    new Request("https://teacherhub.test/api/ai/calendar-events", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer approved-token",
+        "content-type": "application/json",
+        "idempotency-key": "a".repeat(64),
+      },
       body: JSON.stringify(payload),
     }),
   );
@@ -178,6 +261,18 @@ test("rejects unauthenticated teachers without writing", async () => {
   assert.equal(calendarEvents.length, 0);
 });
 
+test("requires a server-verifiable teacher confirmation before writing", async () => {
+  const { handler, calendarEvents } = createHarness();
+  await assertError(postWithoutConfirmation(handler, eventInput()), 403, "confirmation_required");
+  assert.equal(calendarEvents.length, 0);
+});
+
+test("the assistant is restricted to approved teacher profiles, not administrator accounts", () => {
+  assert.equal(isApprovedTeacherProfile({ role: "user", account_status: "approved" }), true);
+  assert.equal(isApprovedTeacherProfile({ role: "admin", account_status: "approved" }), false);
+  assert.equal(isApprovedTeacherProfile({ role: "user", account_status: "pending" }), false);
+});
+
 test("Preview calendar-write guard rejects before authentication or database access", async () => {
   const { handler, calendarEvents, authenticateCalls } = createHarness({
     calendarWritesEnabled: false,
@@ -205,7 +300,7 @@ test("a successful insert is visible in the existing calendar event store", asyn
 });
 
 test("retries with the same idempotency key return one existing event", async () => {
-  const { handler, calendarEvents } = createHarness();
+  const { handler, calendarEvents, operationAudits } = createHarness();
   const key = "a".repeat(64);
   const first = await post(handler, eventInput(), "approved-token", key);
   const second = await post(handler, eventInput(), "approved-token", key);
@@ -214,13 +309,33 @@ test("retries with the same idempotency key return one existing event", async ()
   assert.equal(second.status, 201);
   assert.equal((await first.json()).event.id, (await second.json()).event.id);
   assert.equal(calendarEvents.length, 1);
+  assert.equal(operationAudits.length, 1);
+});
+
+test("rejects reuse of a calendar idempotency key for different event details", async () => {
+  const { handler, calendarEvents } = createHarness();
+  const key = "d".repeat(64);
+  const first = await post(handler, eventInput(), "approved-token", key);
+  const second = await post(
+    handler,
+    eventInput({ title: "Different event" }),
+    "approved-token",
+    key,
+  );
+
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 409);
+  assert.equal((await second.json()).code, "idempotency_conflict");
+  assert.equal(calendarEvents.length, 1);
 });
 
 test("does not call TeacherHub until the ADK confirmation is approved", async () => {
   const requests = [];
   const tool = createCalendarEventTool({
     accessToken: "request-scoped-token",
+    userId: "teacher-1",
     teacherHubBaseUrl: "https://teacherhub.test",
+    confirmationSecret,
     async fetchImplementation(url, init) {
       requests.push({ url: String(url), init });
       return Response.json(

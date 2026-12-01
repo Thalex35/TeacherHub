@@ -1,13 +1,17 @@
 import { FunctionTool } from "@google/adk";
+import { createHash } from "node:crypto";
 import {
   teacherSettingsChangeSchema,
   type TeacherSettingsChange,
 } from "../../src/lib/ai/teacher-settings-contracts.ts";
+import { signTeacherAiConfirmation } from "../../src/lib/server/teacher-ai-confirmation.ts";
 import { z } from "zod";
 
 export type ManageTeacherHubSettingsOptions = {
   accessToken?: string | undefined;
+  userId?: string | undefined;
   teacherHubBaseUrl?: string | undefined;
+  confirmationSecret?: string | undefined;
   fetchImplementation?: typeof fetch;
 };
 
@@ -107,16 +111,21 @@ class ConfirmationGatedSettingsTool extends FunctionTool<typeof parameters> {
         "active evaluation type and weights totaling 100. Every change requires the teacher's " +
         "confirmation. This tool cannot change roles, admin access, account status, email, or passwords.",
       parameters,
-      execute: async ({ change }) => {
+      execute: async ({ change }, toolContext) => {
         const parsedChange = teacherSettingsChangeSchema.safeParse(change);
         if (!parsedChange.success) {
           throw new Error("The requested TeacherHub settings change is invalid.");
         }
         const validatedChange = parsedChange.data;
         const accessToken = options.accessToken;
+        const userId = options.userId;
         const teacherHubBaseUrl = options.teacherHubBaseUrl;
-        if (!accessToken || !teacherHubBaseUrl) {
+        const confirmationSecret = options.confirmationSecret;
+        if (!accessToken || !userId || !teacherHubBaseUrl || !confirmationSecret) {
           throw new Error("An authenticated TeacherHub request context is required.");
+        }
+        if (!toolContext?.functionCallId) {
+          throw new Error("The TeacherHub settings change has no idempotency context.");
         }
 
         const endpoint = new URL("/api/ai/teacher-data", teacherHubBaseUrl);
@@ -125,12 +134,24 @@ class ConfirmationGatedSettingsTool extends FunctionTool<typeof parameters> {
         if (endpoint.protocol !== "https:" && !isLocalHttp) {
           throw new Error("The TeacherHub settings endpoint must use HTTPS.");
         }
+        const idempotencyKey = createHash("sha256")
+          .update(toolContext.functionCallId)
+          .digest("hex");
+        const confirmation = await signTeacherAiConfirmation(
+          confirmationSecret,
+          userId,
+          "manage_teacherhub_settings",
+          idempotencyKey,
+          validatedChange,
+        );
 
         const response = await this.fetchImplementation(endpoint, {
           method: "POST",
           headers: {
             authorization: `Bearer ${accessToken}`,
             "content-type": "application/json",
+            "idempotency-key": idempotencyKey,
+            "x-teacherhub-ai-confirmation": confirmation,
           },
           body: JSON.stringify(validatedChange),
         });
@@ -146,7 +167,12 @@ class ConfirmationGatedSettingsTool extends FunctionTool<typeof parameters> {
   }
 
   override async checkRequireConfirmation(): Promise<boolean> {
-    return Boolean(this.options.accessToken && this.options.teacherHubBaseUrl);
+    return Boolean(
+      this.options.accessToken &&
+      this.options.userId &&
+      this.options.teacherHubBaseUrl &&
+      this.options.confirmationSecret,
+    );
   }
 
   override async runAsync(request: ToolRunRequest): Promise<unknown> {
@@ -156,7 +182,12 @@ class ConfirmationGatedSettingsTool extends FunctionTool<typeof parameters> {
       throw new Error("The requested TeacherHub settings change is invalid.");
     }
     const change = parsedChange.data;
-    if (!this.options.accessToken || !this.options.teacherHubBaseUrl) {
+    if (
+      !this.options.accessToken ||
+      !this.options.userId ||
+      !this.options.teacherHubBaseUrl ||
+      !this.options.confirmationSecret
+    ) {
       return super.runAsync(request);
     }
 

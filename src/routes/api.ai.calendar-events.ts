@@ -9,6 +9,7 @@ import {
 
 const handleCalendarEventPost = createCalendarEventPostHandler({
   isWriteEnabled: () => env.TEACHERHUB_PREVIEW_DISABLE_CALENDAR_WRITES !== "true",
+  confirmationSecret: env.TEACHERHUB_AI_SERVICE_TOKEN,
   authenticate: (request) => authenticateCalendarRequest(request, env),
   createRepository: createSupabaseCalendarEventRepository,
 });

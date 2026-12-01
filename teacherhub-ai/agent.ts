@@ -8,14 +8,19 @@ import {
   createManageTeacherHubSettingsTool,
   type ManageTeacherHubSettingsOptions,
 } from "./tools/manage-teacherhub-settings.ts";
+import {
+  createManageTeacherMemoryTool,
+  createSearchTeacherContextTool,
+  type TeacherContextToolOptions,
+} from "./tools/teacher-context.ts";
 import { createReadTeacherDataTool } from "./tools/read-teacher-data.ts";
 import { createSetLanguageTool } from "./tools/set-language.ts";
 import { createSetThemeTool } from "./tools/set-theme.ts";
 
 export type AuthenticatedAgentOptions = Required<
   Pick<
-    CalendarEventToolOptions & ManageTeacherHubSettingsOptions,
-    "accessToken" | "teacherHubBaseUrl"
+    CalendarEventToolOptions & ManageTeacherHubSettingsOptions & TeacherContextToolOptions,
+    "accessToken" | "userId" | "teacherHubBaseUrl" | "confirmationSecret"
   >
 > &
   Pick<CalendarEventToolOptions, "fetchImplementation"> & {
@@ -65,6 +70,14 @@ function makeAgent(
     The profile role and admin access are read-only and must never be changed. Do not
     offer to change account status, role, email, password, or admin permissions.
 
+    At the start of each new conversation, search_teacher_context using the teacher's request
+    to retrieve relevant saved memories and earlier conversation excerpts. Also search when
+    the teacher refers to a previous discussion, preference, or project.
+    Use manage_teacher_memory only when the teacher explicitly asks you to remember, update,
+    or forget teacher-level preferences or project context. Never store student names,
+    identifiers, grades, attendance, health information, or other sensitive student records
+    in memory. Confirm each memory change with the teacher before saving or deleting it.
+
     For calendar event creation, collect any missing details and do not guess.
     The create_calendar_event tool will display a concise event summary and pause
     for explicit teacher confirmation before sending a create request. Never claim
@@ -84,12 +97,16 @@ function makeAgent(
       createSetLanguageTool(),
       createManageTeacherHubSettingsTool({
         accessToken: options.accessToken,
+        userId: options.userId,
         teacherHubBaseUrl: options.teacherHubBaseUrl,
+        confirmationSecret: options.confirmationSecret,
         ...(options.fetchImplementation
           ? { fetchImplementation: options.fetchImplementation }
           : {}),
       }),
       createCalendarEventTool(options),
+      createSearchTeacherContextTool(options),
+      createManageTeacherMemoryTool(options),
     ],
   });
 }
