@@ -830,6 +830,51 @@ export type Database = {
           },
         ];
       };
+      student_bonus_points: {
+        Row: {
+          created_at: string;
+          id: string;
+          owner_id: string;
+          period_id: string;
+          points: number;
+          student_id: string;
+          updated_at: string;
+        };
+        Insert: {
+          created_at?: string;
+          id?: string;
+          owner_id?: string;
+          period_id: string;
+          points?: number;
+          student_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          owner_id?: string;
+          period_id?: string;
+          points?: number;
+          student_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "student_bonus_points_period_id_fkey";
+            columns: ["period_id"];
+            isOneToOne: false;
+            referencedRelation: "academic_periods";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "student_bonus_points_student_id_fkey";
+            columns: ["student_id"];
+            isOneToOne: false;
+            referencedRelation: "students";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       lessons: {
         Row: {
           assignment_minutes: number;

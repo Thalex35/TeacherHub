@@ -10,6 +10,7 @@ import {
   useOverrides,
   usePeriods,
   useSettings,
+  useStudentBonusPoints,
   useStudents,
 } from "./data";
 
@@ -19,6 +20,7 @@ export function useAcademics() {
   const students = useStudents();
   const assessments = useAssessments();
   const grades = useGrades();
+  const studentBonusPoints = useStudentBonusPoints();
   const types = useEvaluationTypes();
   const weights = useGradeWeights();
   const periods = usePeriods();
@@ -40,12 +42,16 @@ export function useAcademics() {
     (grade) =>
       visibleStudentIds.has(grade.student_id) && visibleAssessmentIds.has(grade.assessment_id),
   );
+  const visibleBonusPoints = (studentBonusPoints.data ?? []).filter((entry) =>
+    visibleStudentIds.has(entry.student_id),
+  );
 
   const loading =
     classes.isLoading ||
     students.isLoading ||
     assessments.isLoading ||
     grades.isLoading ||
+    studentBonusPoints.isLoading ||
     types.isLoading;
 
   const derived = useMemo(() => {
@@ -104,11 +110,21 @@ export function useAcademics() {
       const override = (overrides.data ?? []).find(
         (o) => o.student_id === studentId && o.period_id === periodId,
       );
+      const bonusPoints = Number(
+        visibleBonusPoints.find(
+          (entry) => entry.student_id === studentId && entry.period_id === periodId,
+        )?.points ?? 0,
+      );
       const isComplete = result.final !== null;
+      const baseValue = isComplete ? (override ? Number(override.value) : result.final) : null;
       return {
         ...result,
+        bonusPoints,
         overridden: isComplete && Boolean(override),
-        value: isComplete ? (override ? Number(override.value) : result.final) : null,
+        value:
+          baseValue === null
+            ? null
+            : round(Math.min(FINAL_GRADE_SCALE, baseValue + bonusPoints), precision),
       };
     };
 
@@ -120,6 +136,7 @@ export function useAcademics() {
     types.data,
     weights.data,
     overrides.data,
+    visibleBonusPoints,
     scale,
     precision,
   ]);
@@ -132,6 +149,7 @@ export function useAcademics() {
     students: visibleStudents,
     assessments: visibleAssessments,
     grades: visibleGrades,
+    bonusPoints: visibleBonusPoints,
     types: types.data ?? [],
     weights: weights.data ?? [],
     periods: periods.data ?? [],

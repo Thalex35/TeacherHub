@@ -17,6 +17,7 @@ import type {
   Lesson,
   QuickNote,
   Student,
+  StudentBonusPoints,
   Subject,
   Teacher,
   Topic,
@@ -38,6 +39,7 @@ type TableName =
   | "evaluation_types"
   | "assessments"
   | "grades"
+  | "student_bonus_points"
   | "attendance"
   | "calendar_events"
   | "grade_weights"
@@ -91,6 +93,8 @@ export const useEvaluationTypes = () =>
 export const useAssessments = () =>
   useQuery(list<Assessment>("assessments", [{ column: "date", ascending: false }]));
 export const useGrades = () => useQuery(list<Grade>("grades"));
+export const useStudentBonusPoints = () =>
+  useQuery(list<StudentBonusPoints>("student_bonus_points"));
 export const useAttendance = () =>
   useQuery(list<Attendance>("attendance", [{ column: "session_date", ascending: false }]));
 export const useEvents = () =>
