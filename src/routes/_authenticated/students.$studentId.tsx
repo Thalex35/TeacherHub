@@ -5,7 +5,14 @@ import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { attendanceStats, FINAL_GRADE_SCALE } from "@/lib/calc";
 import { useAttendance } from "@/lib/data";
 import { formatDate, titleCase } from "@/lib/format";
@@ -39,7 +46,9 @@ function StudentProfile() {
   const final = currentPeriod ? a.finalGrade(studentId, currentPeriod.id) : null;
 
   if (a.loading || attendance.isLoading) {
-    return <p className="py-12 text-center text-sm text-muted-foreground">Loading student profile...</p>;
+    return (
+      <p className="py-12 text-center text-sm text-muted-foreground">Loading student profile...</p>
+    );
   }
 
   if (!student) {
@@ -81,9 +90,7 @@ function StudentProfile() {
         <Metric
           label="Overall average"
           value={
-            a.studentAverage(studentId) === null
-              ? "—"
-              : `${a.studentAverage(studentId)}/${a.scale}`
+            a.studentAverage(studentId) === null ? "—" : `${a.studentAverage(studentId)}/${a.scale}`
           }
         />
         <Metric
@@ -99,7 +106,16 @@ function StudentProfile() {
           value={
             final?.value === null || final === null ? "—" : `${final.value}/${FINAL_GRADE_SCALE}`
           }
-          {...(final?.overridden ? { hint: "Overridden" } : {})}
+          {...(final?.overridden || final?.bonusPoints
+            ? {
+                hint: [
+                  final.overridden ? "Overridden" : "",
+                  final.bonusPoints ? `+${final.bonusPoints} bonus points` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              }
+            : {})}
         />
         <Metric label="Attendance" value={att.rate === null ? "—" : `${att.rate}%`} />
       </div>
@@ -113,7 +129,9 @@ function StudentProfile() {
 
       {final?.value !== null && final ? (
         <section className="mt-8">
-          <h2 className="mb-3 text-lg font-semibold">Final grade breakdown — {currentPeriod?.name}</h2>
+          <h2 className="mb-3 text-lg font-semibold">
+            Final grade breakdown — {currentPeriod?.name}
+          </h2>
           <div className="surface overflow-x-auto">
             <Table>
               <TableHeader>

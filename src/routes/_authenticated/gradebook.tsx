@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Table2 } from "lucide-react";
+import { Award, Table2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { ALL, FilterBar, FilterSelect } from "@/components/filters";
+import { BonusPointsEntryDialog } from "@/components/bonus-points-entry-dialog";
 import { GradeEntryDialog } from "@/components/grade-entry-dialog";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +12,14 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { FINAL_GRADE_SCALE } from "@/lib/calc";
 import { useRemove, useUpsert } from "@/lib/data";
 import { formatDate } from "@/lib/format";
@@ -44,9 +52,11 @@ function Gradebook() {
   const [unitFilter, setUnitFilter] = useState(ALL);
   const [search, setSearch] = useState("");
   const [gradeTarget, setGradeTarget] = useState<Assessment | null>(null);
+  const [bonusPointsOpen, setBonusPointsOpen] = useState(false);
 
   const activeClass = classId || a.classes[0]?.id || "";
-  const activePeriod = periodId || a.periods.find((p) => p.is_current)?.id || a.periods[0]?.id || "";
+  const activePeriod =
+    periodId || a.periods.find((p) => p.is_current)?.id || a.periods[0]?.id || "";
 
   const columns = a.assessments
     .filter(
@@ -69,8 +79,10 @@ function Gradebook() {
     a.grades.find((g) => g.student_id === studentId && g.assessment_id === assessmentId);
 
   const override = async (studentId: string, name: string) => {
-    if (!a.settings?.allow_grade_override)
-      { toast.error("Grade overrides are disabled in Settings."); return; }
+    if (!a.settings?.allow_grade_override) {
+      toast.error("Grade overrides are disabled in Settings.");
+      return;
+    }
     const current = a.overrides.find(
       (o) => o.student_id === studentId && o.period_id === activePeriod,
     );
@@ -87,8 +99,10 @@ function Gradebook() {
       return;
     }
     const value = Number(input);
-    if (Number.isNaN(value) || value < 0 || value > FINAL_GRADE_SCALE)
-      { toast.error(`Enter a value between 0 and ${FINAL_GRADE_SCALE}.`); return; }
+    if (Number.isNaN(value) || value < 0 || value > FINAL_GRADE_SCALE) {
+      toast.error(`Enter a value between 0 and ${FINAL_GRADE_SCALE}.`);
+      return;
+    }
     await upsertOverride.mutateAsync({ student_id: studentId, period_id: activePeriod, value });
     toast.success("Final grade overridden.");
   };
@@ -98,6 +112,14 @@ function Gradebook() {
       <PageHeader
         title="Gradebook"
         description="Averages use the grading scale in Settings. Final grades are out of 100 and appear once every weighted evaluation type has a grade."
+        actions={
+          <Button
+            onClick={() => setBonusPointsOpen(true)}
+            disabled={!activeClass || !activePeriod || students.length === 0}
+          >
+            <Award className="size-4" /> Enter bonus points
+          </Button>
+        }
       />
 
       <FilterBar>
@@ -170,12 +192,17 @@ function Gradebook() {
                   </TableHead>
                 ))}
                 <TableHead className="text-right">Average / {a.scale}</TableHead>
+                <TableHead className="text-right">Bonus / 5</TableHead>
                 <TableHead className="text-right">Final / 100</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {students.map((s) => {
                 const final = activePeriod ? a.finalGrade(s.id, activePeriod) : null;
+                const bonusPoints =
+                  a.bonusPoints.find(
+                    (entry) => entry.student_id === s.id && entry.period_id === activePeriod,
+                  )?.points ?? 0;
                 return (
                   <TableRow key={s.id}>
                     <TableCell className="sticky left-0 bg-card font-medium">
@@ -192,6 +219,7 @@ function Gradebook() {
                     <TableCell className="numeric text-right font-medium">
                       {a.studentAverage(s.id, activePeriod) ?? "—"}
                     </TableCell>
+                    <TableCell className="numeric text-right">{Number(bonusPoints)}</TableCell>
                     <TableCell className="text-right">
                       <button
                         className="numeric inline-flex items-center gap-2 hover:underline"
@@ -204,9 +232,7 @@ function Gradebook() {
                         }
                       >
                         {final?.value === null || final === null ? "—" : final.value}
-                        {final?.overridden ? (
-                          <Badge variant="outline">Overridden</Badge>
-                        ) : null}
+                        {final?.overridden ? <Badge variant="outline">Overridden</Badge> : null}
                       </button>
                     </TableCell>
                   </TableRow>
@@ -223,6 +249,7 @@ function Gradebook() {
                   {a.classAverage(activeClass, activePeriod) ?? "—"}
                 </TableCell>
                 <TableCell />
+                <TableCell />
               </TableRow>
             </TableBody>
           </Table>
@@ -231,7 +258,8 @@ function Gradebook() {
 
       {columns.length === 0 && students.length > 0 ? (
         <p className="mt-4 text-center text-sm text-muted-foreground">
-          No assessments match these filters yet. Create an assignment or evaluation to start grading.
+          No assessments match these filters yet. Create an assignment or evaluation to start
+          grading.
         </p>
       ) : null}
 
@@ -241,6 +269,14 @@ function Gradebook() {
         onOpenChange={(v) => !v && setGradeTarget(null)}
         students={a.students.filter((s) => s.class_id === gradeTarget?.class_id)}
         grades={a.grades}
+      />
+      <BonusPointsEntryDialog
+        periodId={activePeriod || null}
+        periodName={a.periods.find((period) => period.id === activePeriod)?.name ?? ""}
+        students={a.students.filter((student) => student.class_id === activeClass)}
+        bonusPoints={a.bonusPoints}
+        open={bonusPointsOpen}
+        onOpenChange={setBonusPointsOpen}
       />
     </div>
   );

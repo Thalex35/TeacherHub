@@ -15,6 +15,7 @@ export type Lesson = T["lessons"]["Row"];
 export type EvaluationType = T["evaluation_types"]["Row"];
 export type Assessment = T["assessments"]["Row"];
 export type Grade = T["grades"]["Row"];
+export type StudentBonusPoints = T["student_bonus_points"]["Row"];
 export type Attendance = T["attendance"]["Row"];
 export type CalendarEvent = T["calendar_events"]["Row"];
 export type GradeWeight = T["grade_weights"]["Row"];
