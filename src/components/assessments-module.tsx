@@ -24,10 +24,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { useInsert, useLessons, useRemove, useTopics, useUnits, useUpdate } from "@/lib/data";
 import { formatDate } from "@/lib/format";
-import type { Assessment } from "@/lib/types";
+import { BONUS_EVALUATION_TYPE_CODE, type Assessment } from "@/lib/types";
 import { useAcademics } from "@/lib/useAcademics";
 
 const NONE = "__none__";
@@ -51,13 +58,15 @@ export function AssessmentsModule({
 
   const assignmentType = a.types.find((t) => t.code === "assignment");
   const isAssignment = (x: Assessment) => x.evaluation_type_id === assignmentType?.id;
+  const isBonusType = (x: Assessment) =>
+    a.types.find((type) => type.id === x.evaluation_type_id)?.code === BONUS_EVALUATION_TYPE_CODE;
   const scoped = a.assessments.filter((x) =>
-    mode === "assignment" ? isAssignment(x) : !isAssignment(x),
+    mode === "assignment" ? isAssignment(x) : !isAssignment(x) && !isBonusType(x),
   );
   const typeOptions =
     mode === "assignment"
       ? a.types.filter((t) => t.code === "assignment")
-      : a.types.filter((t) => t.code !== "assignment");
+      : a.types.filter((t) => t.code !== "assignment" && t.code !== BONUS_EVALUATION_TYPE_CODE);
 
   const [classFilter, setClassFilter] = useState(ALL);
   const [periodFilter, setPeriodFilter] = useState(ALL);
@@ -129,11 +138,23 @@ export function AssessmentsModule({
   };
 
   const save = async () => {
-    if (!form.title.trim()) { toast.error("A title is required."); return; }
-    if (!form.class_id) { toast.error("Select a class."); return; }
-    if (!form.evaluation_type_id) { toast.error("Select an evaluation type."); return; }
+    if (!form.title.trim()) {
+      toast.error("A title is required.");
+      return;
+    }
+    if (!form.class_id) {
+      toast.error("Select a class.");
+      return;
+    }
+    if (!form.evaluation_type_id) {
+      toast.error("Select an evaluation type.");
+      return;
+    }
     const max = Number(form.max_grade);
-    if (!Number.isFinite(max) || max <= 0) { toast.error("Maximum grade must be greater than 0."); return; }
+    if (!Number.isFinite(max) || max <= 0) {
+      toast.error("Maximum grade must be greater than 0.");
+      return;
+    }
     const values = {
       title: form.title.trim(),
       description: form.description.trim() || null,
@@ -304,7 +325,9 @@ export function AssessmentsModule({
               <Picker
                 label="Class"
                 value={form.class_id}
-                onChange={(v) => setForm({ ...form, class_id: v, unit_id: NONE, topic_id: NONE, lesson_id: NONE })}
+                onChange={(v) =>
+                  setForm({ ...form, class_id: v, unit_id: NONE, topic_id: NONE, lesson_id: NONE })
+                }
                 options={a.classes.map((c) => ({ value: c.id, label: c.name }))}
               />
               <Picker

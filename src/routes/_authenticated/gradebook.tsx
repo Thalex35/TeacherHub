@@ -23,7 +23,7 @@ import {
 import { FINAL_GRADE_SCALE } from "@/lib/calc";
 import { useRemove, useUpsert } from "@/lib/data";
 import { formatDate } from "@/lib/format";
-import type { Assessment } from "@/lib/types";
+import { BONUS_EVALUATION_TYPE_CODE, type Assessment } from "@/lib/types";
 import { useAcademics } from "@/lib/useAcademics";
 
 export const Route = createFileRoute("/_authenticated/gradebook")({
@@ -57,12 +57,16 @@ function Gradebook() {
   const activeClass = classId || a.classes[0]?.id || "";
   const activePeriod =
     periodId || a.periods.find((p) => p.is_current)?.id || a.periods[0]?.id || "";
+  const hasRewardsType = a.types.some((type) => type.code === BONUS_EVALUATION_TYPE_CODE);
+  const pointsLabel = hasRewardsType ? "Rewards" : "Bonus";
 
   const columns = a.assessments
     .filter(
       (x) =>
         x.class_id === activeClass &&
         (!activePeriod || x.period_id === activePeriod) &&
+        a.types.find((type) => type.id === x.evaluation_type_id)?.code !==
+          BONUS_EVALUATION_TYPE_CODE &&
         (typeFilter === ALL || x.evaluation_type_id === typeFilter) &&
         (unitFilter === ALL || x.unit_id === unitFilter),
     )
@@ -117,7 +121,7 @@ function Gradebook() {
             onClick={() => setBonusPointsOpen(true)}
             disabled={!activeClass || !activePeriod || students.length === 0}
           >
-            <Award className="size-4" /> Enter bonus points
+            <Award className="size-4" /> Enter {pointsLabel} points
           </Button>
         }
       />
@@ -192,7 +196,7 @@ function Gradebook() {
                   </TableHead>
                 ))}
                 <TableHead className="text-right">Average / {a.scale}</TableHead>
-                <TableHead className="text-right">Bonus / 5</TableHead>
+                <TableHead className="text-right">{pointsLabel} / 5</TableHead>
                 <TableHead className="text-right">Final / 100</TableHead>
               </TableRow>
             </TableHeader>
@@ -273,6 +277,7 @@ function Gradebook() {
       <BonusPointsEntryDialog
         periodId={activePeriod || null}
         periodName={a.periods.find((period) => period.id === activePeriod)?.name ?? ""}
+        pointsLabel={pointsLabel}
         students={a.students.filter((student) => student.class_id === activeClass)}
         bonusPoints={a.bonusPoints}
         open={bonusPointsOpen}

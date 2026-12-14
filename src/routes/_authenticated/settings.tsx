@@ -29,6 +29,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { weightsAreValid } from "@/lib/calc";
+import { BONUS_EVALUATION_TYPE_CODE } from "@/lib/types";
 import {
   useEvaluationTypes,
   useGradeWeights,
@@ -143,6 +144,10 @@ function SettingsPage() {
   useEffect(() => {
     const next: Record<string, string> = {};
     for (const t of types.data ?? []) {
+      if (t.code === BONUS_EVALUATION_TYPE_CODE) {
+        next[t.id] = "0";
+        continue;
+      }
       const periodWeight =
         weightPeriodId === DEFAULT_WEIGHT_PERIOD
           ? undefined
@@ -157,13 +162,19 @@ function SettingsPage() {
     setWeightDraft(next);
   }, [types.data, weights.data, weightPeriodId]);
 
-  const weightTotal = Object.values(weightDraft).reduce((a, b) => a + (Number(b) || 0), 0);
+  const weightTotal = (types.data ?? []).reduce(
+    (total, type) =>
+      type.code === BONUS_EVALUATION_TYPE_CODE
+        ? total
+        : total + (Number(weightDraft[type.id]) || 0),
+    0,
+  );
 
   const saveWeights = async () => {
     const rows = (types.data ?? []).map((t) => ({
       period_id: weightPeriodId === DEFAULT_WEIGHT_PERIOD ? null : weightPeriodId,
       evaluation_type_id: t.id,
-      weight: Number(weightDraft[t.id]) || 0,
+      weight: t.code === BONUS_EVALUATION_TYPE_CODE ? 0 : Number(weightDraft[t.id]) || 0,
     }));
     const check = weightsAreValid(rows);
     if (!check.valid) {
@@ -470,15 +481,26 @@ function SettingsPage() {
               </p>
               {(types.data ?? []).map((t) => (
                 <div key={t.id} className="flex items-center gap-3">
-                  <span className="flex-1 text-sm">{t.name}</span>
-                  <Input
-                    className="w-24"
-                    inputMode="numeric"
-                    value={weightDraft[t.id] ?? "0"}
-                    onChange={(e) => setWeightDraft({ ...weightDraft, [t.id]: e.target.value })}
-                  />
-                  <span className="text-sm text-muted-foreground">%</span>
-                  {t.is_system ? null : (
+                  {t.code === BONUS_EVALUATION_TYPE_CODE ? (
+                    <>
+                      <span className="flex-1 text-sm">{t.name} (bonus points)</span>
+                      <span className="text-right text-xs text-muted-foreground">
+                        Enter up to 5 points per student in Gradebook; not weighted
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="flex-1 text-sm">{t.name}</span>
+                      <Input
+                        className="w-24"
+                        inputMode="numeric"
+                        value={weightDraft[t.id] ?? "0"}
+                        onChange={(e) => setWeightDraft({ ...weightDraft, [t.id]: e.target.value })}
+                      />
+                      <span className="text-sm text-muted-foreground">%</span>
+                    </>
+                  )}
+                  {t.is_system || t.code === BONUS_EVALUATION_TYPE_CODE ? null : (
                     <Button
                       variant="ghost"
                       size="icon"

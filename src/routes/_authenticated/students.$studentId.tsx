@@ -16,6 +16,7 @@ import {
 import { attendanceStats, FINAL_GRADE_SCALE } from "@/lib/calc";
 import { useAttendance } from "@/lib/data";
 import { formatDate, titleCase } from "@/lib/format";
+import { BONUS_EVALUATION_TYPE_CODE } from "@/lib/types";
 import { useAcademics } from "@/lib/useAcademics";
 
 export const Route = createFileRoute("/_authenticated/students/$studentId")({
@@ -110,7 +111,9 @@ function StudentProfile() {
             ? {
                 hint: [
                   final.overridden ? "Overridden" : "",
-                  final.bonusPoints ? `+${final.bonusPoints} bonus points` : "",
+                  final.bonusPoints
+                    ? `+${final.bonusPoints} ${a.types.some((type) => type.code === BONUS_EVALUATION_TYPE_CODE) ? "Rewards" : "bonus"} points`
+                    : "",
                 ]
                   .filter(Boolean)
                   .join(" · "),
