@@ -27,6 +27,7 @@ const BONUS_POINTS_LIMIT = 5;
 export function BonusPointsEntryDialog({
   periodId,
   periodName,
+  pointsLabel,
   students,
   bonusPoints,
   open,
@@ -34,6 +35,7 @@ export function BonusPointsEntryDialog({
 }: {
   periodId: string | null;
   periodName: string;
+  pointsLabel: string;
   students: Student[];
   bonusPoints: StudentBonusPoints[];
   open: boolean;
@@ -83,12 +85,12 @@ export function BonusPointsEntryDialog({
     }
 
     if (!rows.length) {
-      toast.error("Enter at least one bonus point amount.");
+      toast.error(`Enter at least one ${pointsLabel.toLowerCase()} point amount.`);
       return;
     }
 
     await upsert.mutateAsync(rows);
-    toast.success("Bonus points saved.");
+    toast.success(`${pointsLabel} points saved.`);
     onOpenChange(false);
   };
 
@@ -96,10 +98,13 @@ export function BonusPointsEntryDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Bonus points — {periodName}</DialogTitle>
+          <DialogTitle>
+            {pointsLabel} points — {periodName}
+          </DialogTitle>
           <DialogDescription>
-            Add up to 5 bonus points per student for this period. They are added after the weighted
-            grade and do not change assignment or exam scores. Final grades stay capped at 100.
+            Add up to 5 {pointsLabel.toLowerCase()} points per student for this period. They are
+            added after the weighted grade and do not change assignment or exam scores. Final grades
+            stay capped at 100.
           </DialogDescription>
         </DialogHeader>
         {students.length === 0 ? (
@@ -111,7 +116,7 @@ export function BonusPointsEntryDialog({
             <TableHeader>
               <TableRow>
                 <TableHead>Student</TableHead>
-                <TableHead className="w-32 text-right">Points / 5</TableHead>
+                <TableHead className="w-32 text-right">{pointsLabel} / 5</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -147,7 +152,7 @@ export function BonusPointsEntryDialog({
             Cancel
           </Button>
           <Button onClick={save} disabled={upsert.isPending}>
-            Save points
+            Save {pointsLabel.toLowerCase()}
           </Button>
         </DialogFooter>
       </DialogContent>

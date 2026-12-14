@@ -13,6 +13,7 @@ import {
   useStudentBonusPoints,
   useStudents,
 } from "./data";
+import { BONUS_EVALUATION_TYPE_CODE } from "./types";
 
 /** Shared academic dataset + derived averages used across modules. */
 export function useAcademics() {
@@ -56,7 +57,14 @@ export function useAcademics() {
 
   const derived = useMemo(() => {
     const allGrades = visibleGrades;
-    const allAssessments = visibleAssessments;
+    const bonusTypeIds = new Set(
+      (types.data ?? [])
+        .filter((type) => type.code === BONUS_EVALUATION_TYPE_CODE)
+        .map((type) => type.id),
+    );
+    const allAssessments = visibleAssessments.filter(
+      (assessment) => !bonusTypeIds.has(assessment.evaluation_type_id),
+    );
     const assessmentById = new Map(allAssessments.map((a) => [a.id, a]));
 
     const studentAverage = (studentId: string, periodId?: string | null) => {
@@ -102,7 +110,7 @@ export function useAcademics() {
       const result = computeFinalGrade({
         grades: allGrades.filter((g) => g.student_id === studentId && ids.has(g.assessment_id)),
         assessments: periodAssessments,
-        types: types.data ?? [],
+        types: (types.data ?? []).filter((type) => type.code !== BONUS_EVALUATION_TYPE_CODE),
         weights: [...effectiveWeights.values()],
         scale: FINAL_GRADE_SCALE,
         precision,

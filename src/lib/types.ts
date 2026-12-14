@@ -25,6 +25,7 @@ export type QuickNote = T["quick_notes"]["Row"];
 
 export const LESSON_STATUSES = ["planned", "in_progress", "completed", "skipped"] as const;
 export const ATTENDANCE_STATUSES = ["present", "absent", "late", "excused"] as const;
+export const BONUS_EVALUATION_TYPE_CODE = "rewards";
 export const EVENT_TYPES = [
   "class",
   "assignment",
