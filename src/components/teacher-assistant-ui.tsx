@@ -541,7 +541,8 @@ function ConversationPanel({
           </div>
           <p className="mb-2 text-xs text-muted-foreground">
             Student names, classes, and scores are shared with Teacher Desk AI to prepare a review.
-            Nothing is saved until you approve the grade list.
+            Fraction scores like 13/24 use the numerator only (13). Nothing is saved until you
+            approve the grade list.
           </p>
         </>
       ) : null}
