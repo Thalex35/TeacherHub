@@ -72,6 +72,23 @@ class EmptyResponseModel extends BaseLlm {
   }
 }
 
+class TextResponseModel extends BaseLlm {
+  constructor() {
+    super({ model: "teacherhub-text-response-test" });
+  }
+
+  async *generateContentAsync() {
+    yield {
+      content: { role: "model", parts: [{ text: "I received the grade list." }] },
+      turnComplete: true,
+    };
+  }
+
+  async connect() {
+    throw new Error("The test model does not support live connections.");
+  }
+}
+
 class ErrorResponseModel extends BaseLlm {
   constructor() {
     super({ model: "teacherhub-error-response-test" });
@@ -155,6 +172,33 @@ test("AI configuration rejects non-HTTPS endpoints instead of falling back", () 
 
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.error.code, "configuration_error");
+});
+
+test("a one-name grade attachment is accepted and appears in conversation history", async () => {
+  const { handler } = createHarness({ model: new TextResponseModel() });
+  const response = await handler(
+    makeRequest({
+      message: "Import this grade into the Unit 3 test.",
+      gradeFile: {
+        fileName: "grades.xlsx",
+        rows: [{ first_name: "Thalon", last_name: "", class_name: "7 eme", score: 14 }],
+      },
+    }),
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.ok(body.sessionId);
+  assert.ok(
+    body.messages.some(
+      (message) => message.role === "user" && message.text.includes('"last_name":""'),
+    ),
+  );
+  assert.ok(body.messages.some((message) => message.role === "assistant"));
+
+  const historyResponse = await handler(makeHistoryRequest("/api/chat/sessions?offset=0&limit=10"));
+  const history = await historyResponse.json();
+  assert.equal(history.totalItems, 1);
 });
 
 function makeRequest(body, token = accessToken, includeServiceToken = true) {
