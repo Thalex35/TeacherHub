@@ -22,7 +22,7 @@ const classRow = namedRow.extend({ section: z.string().max(64).nullable().option
 const gradeRow = z
   .object({
     first_name: z.string().trim().min(1).max(120),
-    last_name: z.string().trim().min(1).max(120),
+    last_name: z.string().trim().max(120),
     class_name: z.string().trim().min(1).max(120),
     score: z
       .number()
@@ -207,7 +207,7 @@ function previewGrades(action: z.infer<typeof importGradesParameters>): {
       `Students: ${action.rows.length}`,
       "Existing grades for these students will be replaced.",
       ...action.rows.map(
-        (row) => `${row.first_name} ${row.last_name} (${row.class_name}): ${row.score}`,
+        (row) => `${row.first_name} ${row.last_name}`.trim() + ` (${row.class_name}): ${row.score}`,
       ),
     ].join("\n"),
   };
@@ -237,7 +237,8 @@ export function createTeacherHubGradeImportTool(
     description:
       "Import scores from the teacher's supplied grade document into an existing evaluation. " +
       "First read the class students and evaluations. Match every student exactly by first name, " +
-      "last name, and class. Do not skip unmatched students or scores outside the maximum grade. " +
+      "last name, and class. For a single-name entry, use an exact first- or last-name match only " +
+      "when it identifies one student. Do not skip unmatched students or scores outside the maximum grade. " +
       "Show the complete grade list and require explicit confirmation before saving.",
     parameters: importGradesParameters,
     options,

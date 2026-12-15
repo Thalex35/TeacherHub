@@ -86,18 +86,20 @@ function parseTable(rows: unknown[][]): TeacherAssessmentGradeRow[] {
   const parsedRows = rows.slice(headerIndex + 1).flatMap((row, index) => {
     const fullName = fullNameIndex >= 0 ? cellText(row[fullNameIndex]) : "";
     const nameParts = fullName.split(/\s+/).filter(Boolean);
-    const firstName =
+    const parsedFirstName =
       firstNameIndex >= 0
         ? cellText(row[firstNameIndex])
         : nameParts.length > 1
           ? nameParts.slice(0, -1).join(" ")
-          : "";
-    const lastName =
+          : (nameParts[0] ?? "");
+    const parsedLastName =
       lastNameIndex >= 0
         ? cellText(row[lastNameIndex])
         : nameParts.length > 1
           ? (nameParts[nameParts.length - 1] ?? "")
           : "";
+    const firstName = parsedFirstName || parsedLastName;
+    const lastName = parsedFirstName ? parsedLastName : "";
     const className = cellText(row[classIndex]);
     const rawScore = cellText(row[scoreIndex]);
     if (!firstName && !lastName && !className && !rawScore) return [];
@@ -105,8 +107,7 @@ function parseTable(rows: unknown[][]): TeacherAssessmentGradeRow[] {
     const score = parseScore(rawScore);
     const rowNumber = headerIndex + index + 2;
     if (
-      !firstName ||
-      !lastName ||
+      (!firstName && !lastName) ||
       !className ||
       !rawScore ||
       !Number.isFinite(score) ||

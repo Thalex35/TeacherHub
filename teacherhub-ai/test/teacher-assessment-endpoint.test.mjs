@@ -14,7 +14,7 @@ const typeId = "44444444-4444-4444-8444-444444444444";
 const periodId = "55555555-5555-4555-8555-555555555555";
 const unitId = "66666666-6666-4666-8666-666666666666";
 
-function createSupabase(writes) {
+function createSupabase(writes, students = null) {
   const records = {
     classes: [
       {
@@ -29,7 +29,9 @@ function createSupabase(writes) {
     academic_periods: [{ id: periodId, name: "Control 2", academic_year_id: "year-1" }],
     units: [{ id: unitId, title: "Unit 3", class_id: classId }],
     assessments: [{ id: assessmentId, title: "Unit 3 Test", class_id: classId, max_grade: 20 }],
-    students: [{ id: studentId, first_name: "Ada", last_name: "Lovelace", class_id: classId }],
+    students: students ?? [
+      { id: studentId, first_name: "Ada", last_name: "Lovelace", class_id: classId },
+    ],
   };
 
   return {
@@ -85,12 +87,12 @@ function createSupabase(writes) {
   };
 }
 
-function makeHandler(writes) {
+function makeHandler(writes, students) {
   return createTeacherAssessmentPostHandler({
     authenticate: async () => ({
       userId: teacherId,
       accessToken: "access-token",
-      supabase: createSupabase(writes),
+      supabase: createSupabase(writes, students),
     }),
     confirmationSecret,
   });
@@ -186,4 +188,46 @@ test("grade imports reject scores above the evaluation maximum before saving", a
     { assessment_id: assessmentId, student_id: studentId, score: 18 },
   ]);
   assert.equal(writes[0].options.onConflict, "assessment_id,student_id");
+});
+
+test("a single-name grade matches one unique first or last name only", async () => {
+  const writes = [];
+  const action = {
+    operation: "import_grades",
+    class: { id: classId, name: "7e", section: null },
+    assessment: { id: assessmentId, name: "Unit 3 Test" },
+    rows: [{ first_name: "Thalon", last_name: "", class_name: "7e", score: 14 }],
+  };
+  const uniqueStudent = {
+    id: studentId,
+    first_name: "Marie",
+    last_name: "Thalon",
+    class_id: classId,
+  };
+  const uniqueResponse = await postAction(
+    makeHandler(writes, [uniqueStudent]),
+    action,
+    "single-name-grade-call",
+  );
+  assert.equal(uniqueResponse.status, 200);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].values[0].student_id, studentId);
+
+  const ambiguousWrites = [];
+  const ambiguousResponse = await postAction(
+    makeHandler(ambiguousWrites, [
+      uniqueStudent,
+      {
+        id: "77777777-7777-4777-8777-777777777777",
+        first_name: "Thalon",
+        last_name: "Jean",
+        class_id: classId,
+      },
+    ]),
+    action,
+    "ambiguous-single-name-grade-call",
+  );
+  assert.equal(ambiguousResponse.status, 409);
+  assert.equal((await ambiguousResponse.json()).code, "student_ambiguous");
+  assert.equal(ambiguousWrites.length, 0);
 });
