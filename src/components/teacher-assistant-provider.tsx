@@ -16,6 +16,7 @@ import type {
   AssistantSessionSummary,
   AssistantTurnResponse,
 } from "@/lib/ai/assistant-contracts";
+import type { GradeFileAttachment } from "@/lib/ai/teacher-assessment-contracts";
 import { setLanguage } from "@/lib/i18n";
 
 type ChatMessage = NonNullable<AssistantTurnResponse["messages"]>[number];
@@ -79,7 +80,7 @@ export function TeacherAssistantProvider({ children }: { children: ReactNode }) 
       }
       if (response.dataChanged) {
         void queryClient.invalidateQueries();
-        setStatus("Your TeacherHub settings were updated.");
+        setStatus("Your TeacherHub records were updated and saved.");
       }
       for (const action of response.clientActions ?? []) {
         try {
@@ -111,7 +112,7 @@ export function TeacherAssistantProvider({ children }: { children: ReactNode }) 
   );
 
   const sendMessage = useCallback(
-    async (message = draft) => {
+    async (message = draft, gradeFile?: GradeFileAttachment) => {
       const trimmedMessage = message.trim();
       if (!trimmedMessage || busy || pendingConfirmations.length > 0) return;
 
@@ -122,7 +123,11 @@ export function TeacherAssistantProvider({ children }: { children: ReactNode }) 
       try {
         handleResult(
           await sendTeacherAssistantTurn({
-            data: { message: trimmedMessage, ...(sessionId ? { sessionId } : {}) },
+            data: {
+              message: trimmedMessage,
+              ...(sessionId ? { sessionId } : {}),
+              ...(gradeFile ? { gradeFile } : {}),
+            },
           }),
         );
       } catch (sendError) {

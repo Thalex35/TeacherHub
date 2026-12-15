@@ -315,6 +315,74 @@ test("settings changes pause for approval before calling the authenticated endpo
   });
 });
 
+test("evaluation creation pauses for approval before saving to TeacherHub", async () => {
+  const action = {
+    operation: "create_evaluation",
+    class: {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "7e",
+      section: null,
+    },
+    evaluation_type: {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Test",
+    },
+    period: {
+      id: "33333333-3333-4333-8333-333333333333",
+      name: "Control 2",
+    },
+    unit: {
+      id: "44444444-4444-4444-8444-444444444444",
+      name: "Unit 3",
+    },
+    title: "Unit 3 Test",
+    description: null,
+    instructions: null,
+    date: "2026-12-14",
+    max_grade: 20,
+    weight: 1,
+  };
+  const requests = [];
+  const handler = createHarness({
+    model: new ToolCallingModel(
+      "create_teacherhub_evaluation",
+      action,
+      "The evaluation was saved.",
+    ),
+    fetchImplementation: async (url, init) => {
+      requests.push({ url: String(url), init });
+      return Response.json({ dataChanged: true, operation: "create_evaluation" });
+    },
+  });
+
+  const pendingResponse = await handler(
+    createRequest({ message: "Create a Unit 3 test for class 7e." }),
+  );
+  const pending = await pendingResponse.json();
+  assert.equal(pendingResponse.status, 200);
+  assert.equal(pending.pendingConfirmations[0].change.title, "Create evaluation");
+  assert.match(pending.pendingConfirmations[0].change.summary, /Maximum grade: 20/);
+  assert.equal(requests.length, 0);
+
+  const confirmedResponse = await handler(
+    createRequest({
+      sessionId: pending.sessionId,
+      confirmation: {
+        interruptId: pending.pendingConfirmations[0].interruptId,
+        confirmed: true,
+      },
+    }),
+  );
+  const confirmed = await confirmedResponse.json();
+
+  assert.equal(confirmedResponse.status, 200);
+  assert.equal(confirmed.dataChanged, true);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "https://teacherhub.test/api/ai/teacher-assessments");
+  assert.equal(requests[0].init.headers.authorization, `Bearer ${accessToken}`);
+  assert.deepEqual(JSON.parse(requests[0].init.body), action);
+});
+
 test("settings contracts reject attempts to change the account role", () => {
   const result = teacherSettingsChangeSchema.safeParse({
     operation: "update_profile_name",

@@ -72,7 +72,7 @@ async function startServer(): Promise<void> {
       for await (const chunk of incoming) {
         const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         byteLength += buffer.byteLength;
-        if (byteLength > 16_384) {
+        if (byteLength > 64_000) {
           outgoing.writeHead(413, { "content-type": "application/json" });
           outgoing.end(
             JSON.stringify({
