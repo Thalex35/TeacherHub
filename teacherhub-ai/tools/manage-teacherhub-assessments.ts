@@ -47,8 +47,19 @@ const createEvaluationParameters = z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .optional(),
-    max_grade: z.number().finite().positive().max(1_000),
-    weight: z.number().finite().positive().max(1_000).default(1),
+    max_grade: z
+      .number()
+      .finite()
+      .min(0)
+      .refine((value) => value > 0, "Must be greater than zero.")
+      .max(1_000),
+    weight: z
+      .number()
+      .finite()
+      .min(0)
+      .refine((value) => value > 0, "Must be greater than zero.")
+      .max(1_000)
+      .default(1),
   })
   .strict();
 

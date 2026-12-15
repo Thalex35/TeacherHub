@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { BaseLlm, InMemorySessionService } from "@google/adk";
 import { createAiChatHandler } from "../chat-api.ts";
+import { createTeacherHubEvaluationTool } from "../tools/manage-teacherhub-assessments.ts";
 import { createReadTeacherDataTool } from "../tools/read-teacher-data.ts";
 import { teacherSettingsChangeSchema } from "../../src/lib/ai/teacher-settings-contracts.ts";
 
@@ -80,6 +81,29 @@ test("the curriculum tool uses Gemini-supported constraints for numbered units",
 
   assert.equal(unitPositionSchema.minimum, 1);
   assert.equal("exclusiveMinimum" in unitPositionSchema, false);
+});
+
+test("evaluation tool uses Gemini-compatible positive-number constraints", async () => {
+  const tool = createTeacherHubEvaluationTool();
+  const properties = tool._getDeclaration().parameters.properties;
+  for (const field of ["max_grade", "weight"]) {
+    assert.equal(properties[field].minimum, 0);
+    assert.equal("exclusiveMinimum" in properties[field], false);
+  }
+
+  const validAction = {
+    operation: "create_evaluation",
+    class: { id: "11111111-1111-4111-8111-111111111111", name: "7e" },
+    evaluation_type: { id: "22222222-2222-4222-8222-222222222222", name: "Test" },
+    title: "Unit 3 Test",
+    max_grade: 20,
+    weight: 1,
+  };
+  for (const field of ["max_grade", "weight"]) {
+    await assert.rejects(() =>
+      tool.runAsync({ args: { ...validAction, [field]: 0 }, toolContext: {} }),
+    );
+  }
 });
 
 test("the assistant reads authenticated curriculum context before answering", async () => {
