@@ -18,7 +18,7 @@ import { SupabaseAssistantSessionService } from "./supabase-session-service.ts";
 
 const APP_NAME = "teacherhub_assistant";
 const AGENT_NAME = "teacherhub_assistant";
-const MAX_BODY_BYTES = 16_384;
+const MAX_BODY_BYTES = 64_000;
 const MAX_MESSAGE_LENGTH = 4_000;
 const MAX_SESSION_EVENTS = 300;
 const MAX_TURN_DURATION_MS = 90_000;
@@ -30,11 +30,35 @@ const sessionIdSchema = z
   .min(1)
   .max(128)
   .regex(/^[A-Za-z0-9._:-]+$/);
+const gradeFileAttachmentSchema = z
+  .object({
+    fileName: z.string().trim().min(1).max(255),
+    rows: z
+      .array(
+        z
+          .object({
+            first_name: z.string().trim().min(1).max(120),
+            last_name: z.string().trim().min(1).max(120),
+            class_name: z.string().trim().min(1).max(120),
+            score: z
+              .number()
+              .finite()
+              .min(0)
+              .max(1_000)
+              .refine((value) => Number(value.toFixed(2)) === value),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(100),
+  })
+  .strict();
 const chatRequestSchema = z.union([
   z
     .object({
       message: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
       sessionId: sessionIdSchema.optional(),
+      gradeFile: gradeFileAttachmentSchema.optional(),
     })
     .strict(),
   z
@@ -93,7 +117,7 @@ const languagePreviewSchema = z.enum(["en", "fr", "ht"]);
 const changePreviewSchema = z
   .object({
     title: z.string().min(1).max(120),
-    summary: z.string().max(4_000),
+    summary: z.string().max(40_000),
   })
   .strict();
 const clientActionSchema = z.discriminatedUnion("type", [
@@ -258,7 +282,13 @@ function getDataChanged(events: Event[], afterEventCount: number): boolean {
   for (const event of events.slice(afterEventCount)) {
     for (const part of event.content?.parts ?? []) {
       const response = part.functionResponse;
-      if (response?.name !== "manage_teacherhub_settings") continue;
+      if (
+        response?.name !== "manage_teacherhub_settings" &&
+        response?.name !== "create_teacherhub_evaluation" &&
+        response?.name !== "import_teacherhub_grades"
+      ) {
+        continue;
+      }
       if (
         typeof response.response === "object" &&
         response.response !== null &&
@@ -598,7 +628,22 @@ export function createAiChatHandler(
             { status: 409 },
           );
         }
-        newMessage = { role: "user", parts: [{ text: input.message }] };
+        newMessage = {
+          role: "user",
+          parts: [
+            {
+              text: input.gradeFile
+                ? [
+                    input.message,
+                    "",
+                    "The teacher attached a grade document.",
+                    "The following rows contain student names, classes, and scores:",
+                    JSON.stringify(input.gradeFile.rows),
+                  ].join("\n")
+                : input.message,
+            },
+          ],
+        };
       } else {
         const confirmation = pending.find(
           (request) => request.interruptId === input.confirmation.interruptId,
@@ -610,6 +655,8 @@ export function createAiChatHandler(
             "set_theme",
             "set_language",
             "manage_teacherhub_settings",
+            "create_teacherhub_evaluation",
+            "import_teacherhub_grades",
           ].includes(confirmation.toolName)
         ) {
           return jsonError(

@@ -398,6 +398,7 @@ export type Database = {
       };
       assessments: {
         Row: {
+          ai_tool_call_id: string | null;
           class_id: string;
           created_at: string;
           date: string;
@@ -416,6 +417,7 @@ export type Database = {
           weight: number;
         };
         Insert: {
+          ai_tool_call_id?: string | null;
           class_id: string;
           created_at?: string;
           date?: string;
@@ -434,6 +436,7 @@ export type Database = {
           weight?: number;
         };
         Update: {
+          ai_tool_call_id?: string | null;
           class_id?: string;
           created_at?: string;
           date?: string;

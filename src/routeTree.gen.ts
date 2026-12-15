@@ -43,6 +43,7 @@ import { Route as AuthenticatedStudentsStudentIdRouteImport } from './routes/_au
 import { Route as AdminUsersIndexRouteImport } from './routes/admin.users.index'
 import { Route as AdminUsersUserIdRouteImport } from './routes/admin.users.$userId'
 import { Route as ApiAiCalendarEventsRouteImport } from './routes/api.ai.calendar-events'
+import { Route as ApiAiTeacherAssessmentsRouteImport } from './routes/api.ai.teacher-assessments'
 import { Route as ApiAiTeacherContextRouteImport } from './routes/api.ai.teacher-context'
 import { Route as ApiAiTeacherDataRouteImport } from './routes/api.ai.teacher-data'
 
@@ -221,6 +222,11 @@ const ApiAiCalendarEventsRoute = ApiAiCalendarEventsRouteImport.update({
   path: '/api/ai/calendar-events',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAiTeacherAssessmentsRoute = ApiAiTeacherAssessmentsRouteImport.update({
+  id: '/api/ai/teacher-assessments',
+  path: '/api/ai/teacher-assessments',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAiTeacherContextRoute = ApiAiTeacherContextRouteImport.update({
   id: '/api/ai/teacher-context',
   path: '/api/ai/teacher-context',
@@ -265,6 +271,7 @@ export interface FileRoutesByFullPath {
   '/students/$studentId': typeof AuthenticatedStudentsStudentIdRoute
   '/admin/users/$userId': typeof AdminUsersUserIdRoute
   '/api/ai/calendar-events': typeof ApiAiCalendarEventsRoute
+  '/api/ai/teacher-assessments': typeof ApiAiTeacherAssessmentsRoute
   '/api/ai/teacher-context': typeof ApiAiTeacherContextRoute
   '/api/ai/teacher-data': typeof ApiAiTeacherDataRoute
   '/admin/users/': typeof AdminUsersIndexRoute
@@ -300,6 +307,7 @@ export interface FileRoutesByTo {
   '/students/$studentId': typeof AuthenticatedStudentsStudentIdRoute
   '/admin/users/$userId': typeof AdminUsersUserIdRoute
   '/api/ai/calendar-events': typeof ApiAiCalendarEventsRoute
+  '/api/ai/teacher-assessments': typeof ApiAiTeacherAssessmentsRoute
   '/api/ai/teacher-context': typeof ApiAiTeacherContextRoute
   '/api/ai/teacher-data': typeof ApiAiTeacherDataRoute
   '/admin/users': typeof AdminUsersIndexRoute
@@ -339,6 +347,7 @@ export interface FileRoutesById {
   '/_authenticated/students/$studentId': typeof AuthenticatedStudentsStudentIdRoute
   '/admin/users/$userId': typeof AdminUsersUserIdRoute
   '/api/ai/calendar-events': typeof ApiAiCalendarEventsRoute
+  '/api/ai/teacher-assessments': typeof ApiAiTeacherAssessmentsRoute
   '/api/ai/teacher-context': typeof ApiAiTeacherContextRoute
   '/api/ai/teacher-data': typeof ApiAiTeacherDataRoute
   '/admin/users/': typeof AdminUsersIndexRoute
@@ -378,6 +387,7 @@ export interface FileRouteTypes {
     | '/students/$studentId'
     | '/admin/users/$userId'
     | '/api/ai/calendar-events'
+    | '/api/ai/teacher-assessments'
     | '/api/ai/teacher-context'
     | '/api/ai/teacher-data'
     | '/admin/users/'
@@ -413,6 +423,7 @@ export interface FileRouteTypes {
     | '/students/$studentId'
     | '/admin/users/$userId'
     | '/api/ai/calendar-events'
+    | '/api/ai/teacher-assessments'
     | '/api/ai/teacher-context'
     | '/api/ai/teacher-data'
     | '/admin/users'
@@ -451,6 +462,7 @@ export interface FileRouteTypes {
     | '/_authenticated/students/$studentId'
     | '/admin/users/$userId'
     | '/api/ai/calendar-events'
+    | '/api/ai/teacher-assessments'
     | '/api/ai/teacher-context'
     | '/api/ai/teacher-data'
     | '/admin/users/'
@@ -465,6 +477,7 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   TermsRoute: typeof TermsRoute
   ApiAiCalendarEventsRoute: typeof ApiAiCalendarEventsRoute
+  ApiAiTeacherAssessmentsRoute: typeof ApiAiTeacherAssessmentsRoute
   ApiAiTeacherContextRoute: typeof ApiAiTeacherContextRoute
   ApiAiTeacherDataRoute: typeof ApiAiTeacherDataRoute
 }
@@ -709,6 +722,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAiCalendarEventsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/ai/teacher-assessments': {
+      id: '/api/ai/teacher-assessments'
+      path: '/api/ai/teacher-assessments'
+      fullPath: '/api/ai/teacher-assessments'
+      preLoaderRoute: typeof ApiAiTeacherAssessmentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/ai/teacher-context': {
       id: '/api/ai/teacher-context'
       path: '/api/ai/teacher-context'
@@ -834,6 +854,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   TermsRoute: TermsRoute,
   ApiAiCalendarEventsRoute: ApiAiCalendarEventsRoute,
+  ApiAiTeacherAssessmentsRoute: ApiAiTeacherAssessmentsRoute,
   ApiAiTeacherContextRoute: ApiAiTeacherContextRoute,
   ApiAiTeacherDataRoute: ApiAiTeacherDataRoute,
 }

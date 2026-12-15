@@ -26,8 +26,10 @@
     "../src/lib/server/teacher-ai-confirmation.ts",
     "../src/lib/server/teacher-ai-context-endpoint.ts",
     "../src/lib/server/teacher-data-endpoint.ts",
+    "../src/lib/server/teacher-assessment-endpoint.ts",
     "../src/lib/server/teacher-settings-endpoint.ts",
     "../src/lib/types.ts",
+    "../src/lib/ai/teacher-assessment-contracts.ts",
     "../src/integrations/supabase/types.ts"
   ]
 }

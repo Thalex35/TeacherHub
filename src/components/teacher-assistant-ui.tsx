@@ -4,6 +4,7 @@ import {
   Bot,
   CalendarDays,
   ExternalLink,
+  FileSpreadsheet,
   History,
   Languages,
   LoaderCircle,
@@ -14,6 +15,7 @@ import {
   Settings2,
   Sparkles,
   Trash2,
+  Upload,
   UserRound,
   X,
 } from "lucide-react";
@@ -27,10 +29,14 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useTeacherAssistant } from "@/components/teacher-assistant-context";
 import type { AssistantSessionSummary, AssistantTurnResponse } from "@/lib/ai/assistant-contracts";
+import type { GradeFileAttachment } from "@/lib/ai/teacher-assessment-contracts";
+import { parseGradeImportFile } from "@/lib/grade-import";
 
 type PendingConfirmation = NonNullable<AssistantTurnResponse["pendingConfirmations"]>[number];
 
 const examplePrompts = [
+  "Create an evaluation for class 7e, type test, in Control 2, Unit 3, with a maximum grade of 20.",
+  "Import grades from my attached file into the Unit 3 test for class 7e.",
   "How many active students do I have?",
   "Use my curriculum to prepare a 45-minute lesson for one of my classes.",
   "Set my TeacherHub theme to dark.",
@@ -354,14 +360,45 @@ function ConversationPanel({
   const assistant = useTeacherAssistant();
   const endOfMessages = useRef<HTMLDivElement>(null);
   const messageForm = useRef<HTMLFormElement>(null);
+  const gradeFileInput = useRef<HTMLInputElement>(null);
+  const [gradeFile, setGradeFile] = useState<GradeFileAttachment>();
+  const [uploadError, setUploadError] = useState("");
+  const previousSessionId = useRef(assistant.sessionId);
 
   useEffect(() => {
     endOfMessages.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [assistant.messages, assistant.pendingConfirmations, assistant.busy]);
 
+  useEffect(() => {
+    if (previousSessionId.current !== assistant.sessionId) {
+      setGradeFile(undefined);
+      setUploadError("");
+      previousSessionId.current = assistant.sessionId;
+    }
+  }, [assistant.sessionId]);
+
   const submitMessage = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void assistant.sendMessage();
+    const attachedGradeFile = gradeFile;
+    setGradeFile(undefined);
+    setUploadError("");
+    void assistant.sendMessage(assistant.draft, attachedGradeFile);
+  };
+
+  const selectGradeFile = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadError("");
+    try {
+      const rows = await parseGradeImportFile(file);
+      setGradeFile({ fileName: file.name, rows });
+    } catch (error) {
+      setGradeFile(undefined);
+      setUploadError(
+        error instanceof Error ? error.message : "The grade document could not be read.",
+      );
+    } finally {
+      if (gradeFileInput.current) gradeFileInput.current.value = "";
+    }
   };
 
   return (
@@ -479,7 +516,52 @@ function ConversationPanel({
         </p>
       ) : null}
 
+      {uploadError ? (
+        <p className="mb-2 text-sm text-destructive" role="alert">
+          {uploadError}
+        </p>
+      ) : null}
+      {gradeFile ? (
+        <>
+          <div className="mb-1 flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs">
+            <FileSpreadsheet className="size-4 shrink-0 text-primary" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">
+              {gradeFile.fileName} · {gradeFile.rows.length} student grades
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={() => setGradeFile(undefined)}
+              aria-label="Remove attached grade document"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </Button>
+          </div>
+          <p className="mb-2 text-xs text-muted-foreground">
+            Student names, classes, and scores are shared with Teacher Desk AI to prepare a review.
+            Nothing is saved until you approve the grade list.
+          </p>
+        </>
+      ) : null}
       <form ref={messageForm} onSubmit={submitMessage} className="flex shrink-0 items-end gap-2">
+        <label
+          title="Attach an Excel (.xlsx/.xls) or Word (.docx) grade sheet"
+          className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-md border border-input text-muted-foreground transition-colors hover:bg-muted hover:text-foreground has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50"
+        >
+          <Upload className="size-4" aria-hidden="true" />
+          <span className="sr-only">Attach a grade document</span>
+          <Input
+            ref={gradeFileInput}
+            type="file"
+            accept=".xlsx,.xls,.docx"
+            className="sr-only"
+            disabled={assistant.busy || assistant.pendingConfirmations.length > 0}
+            onChange={(event) => void selectGradeFile(event.target.files?.[0])}
+            aria-label="Attach a grade document"
+          />
+        </label>
         <Textarea
           value={assistant.draft}
           onChange={(event) => assistant.setDraft(event.target.value)}
@@ -654,7 +736,7 @@ function ConfirmationCard({
         ) : confirmation.change ? (
           <div className="space-y-1 text-sm">
             <p className="font-medium">{confirmation.change.title}</p>
-            <p className="whitespace-pre-wrap text-xs text-muted-foreground">
+            <p className="break-words whitespace-pre-wrap text-xs text-muted-foreground">
               {confirmation.change.summary}
             </p>
           </div>
@@ -671,7 +753,13 @@ function ConfirmationCard({
           </Button>
           <Button type="button" size="sm" onClick={onApprove} disabled={busy}>
             {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}
-            {event ? "Create event" : "Apply change"}
+            {event
+              ? "Create event"
+              : ["create_teacherhub_evaluation", "import_teacherhub_grades"].includes(
+                    confirmation.toolName,
+                  )
+                ? "Approve and save"
+                : "Apply change"}
           </Button>
         </div>
       </CardContent>

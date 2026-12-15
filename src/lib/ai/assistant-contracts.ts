@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { gradeFileAttachmentSchema } from "./teacher-assessment-contracts";
 
 const sessionIdSchema = z
   .string()
@@ -31,7 +32,7 @@ const eventPreviewSchema = z
 const changePreviewSchema = z
   .object({
     title: z.string().min(1).max(120),
-    summary: z.string().max(4_000),
+    summary: z.string().max(40_000),
   })
   .strict();
 
@@ -67,6 +68,7 @@ export const assistantTurnInputSchema = z.union([
     .object({
       message: z.string().trim().min(1).max(4_000),
       sessionId: sessionIdSchema.optional(),
+      gradeFile: gradeFileAttachmentSchema.optional(),
     })
     .strict(),
   z
