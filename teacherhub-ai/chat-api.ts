@@ -38,7 +38,7 @@ const gradeFileAttachmentSchema = z
         z
           .object({
             first_name: z.string().trim().min(1).max(120),
-            last_name: z.string().trim().min(1).max(120),
+            last_name: z.string().trim().max(120),
             class_name: z.string().trim().min(1).max(120),
             score: z
               .number()
