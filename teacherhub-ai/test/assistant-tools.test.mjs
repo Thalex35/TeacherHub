@@ -3,7 +3,10 @@ import test from "node:test";
 
 import { BaseLlm, InMemorySessionService } from "@google/adk";
 import { createAiChatHandler } from "../chat-api.ts";
-import { createTeacherHubEvaluationTool } from "../tools/manage-teacherhub-assessments.ts";
+import {
+  createTeacherHubEvaluationTool,
+  createTeacherHubGradeImportTool,
+} from "../tools/manage-teacherhub-assessments.ts";
 import { createReadTeacherDataTool } from "../tools/read-teacher-data.ts";
 import { teacherSettingsChangeSchema } from "../../src/lib/ai/teacher-settings-contracts.ts";
 
@@ -104,6 +107,14 @@ test("evaluation tool uses Gemini-compatible positive-number constraints", async
       tool.runAsync({ args: { ...validAction, [field]: 0 }, toolContext: {} }),
     );
   }
+});
+
+test("grade import tool permits a blank last name for a single-name student", () => {
+  const tool = createTeacherHubGradeImportTool();
+  const lastNameSchema = tool._getDeclaration().parameters.properties.rows.items.properties.last_name;
+
+  assert.equal(lastNameSchema.type, "STRING");
+  assert.equal("minLength" in lastNameSchema, false);
 });
 
 test("the assistant reads authenticated curriculum context before answering", async () => {

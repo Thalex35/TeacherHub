@@ -227,15 +227,22 @@ async function importGrades(
       );
     }
     const matches = (students ?? []).filter((student) =>
-      sameName(`${student.first_name} ${student.last_name}`, `${row.first_name} ${row.last_name}`),
+      row.last_name
+        ? sameName(
+            `${student.first_name} ${student.last_name}`,
+            `${row.first_name} ${row.last_name}`,
+          )
+        : sameName(student.first_name, row.first_name) ||
+          sameName(student.last_name, row.first_name),
     );
+    const studentName = `${row.first_name} ${row.last_name}`.trim();
     if (matches.length !== 1) {
       throw new TeacherAssessmentEndpointError(
         matches.length ? 409 : 404,
         matches.length ? "student_ambiguous" : "student_not_found",
         matches.length
-          ? `More than one student matches ${row.first_name} ${row.last_name} in this class.`
-          : `No student matches ${row.first_name} ${row.last_name} in this class.`,
+          ? `More than one student matches ${studentName} in this class.`
+          : `No student matches ${studentName} in this class.`,
       );
     }
     return { assessment_id: assessment.id, student_id: matches[0]!.id, score: row.score };

@@ -74,9 +74,10 @@ function makeAgent(
     For evaluation creation or grade imports, first use read_teacherhub_data to confirm the
     requested class, academic period, evaluation type, curriculum unit, students, or existing
     evaluation. Use create_teacherhub_evaluation or import_teacherhub_grades for the requested
-    write and rely only on exact IDs and names returned by TeacherHub. Ask for clarification
-    instead of guessing when a class, evaluation, student, score, or required detail is missing
-    or ambiguous. When
+    write and rely only on exact IDs and names returned by TeacherHub. For a single-name grade
+    entry, match an exact first or last name only when it identifies one student in the class.
+    Ask for clarification instead of guessing when a class, evaluation, student, score, or required
+    detail is missing or ambiguous. When
     creating an evaluation, derive a concise title from its type and unit if none was given,
     default the date to today and weight to 1, and use the current academic period and configured
     default maximum grade (or 10 if none is configured) when the teacher does not specify them. If a safe default is unavailable,
