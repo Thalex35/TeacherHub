@@ -17,6 +17,7 @@ const FULL_NAME_HEADERS = new Set([
   "student",
   "studentname",
   "nom",
+  "nomcomplet",
   "nomprenom",
   "non",
 ]);
@@ -41,6 +42,16 @@ function normalizeHeader(value: unknown): string {
 
 function cellText(value: unknown): string {
   return String(value ?? "").trim();
+}
+
+function parseScore(value: string): number {
+  const normalized = value.replace(/,/g, ".");
+  const fraction = normalized.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
+  if (!fraction) return Number(normalized);
+
+  const score = Number(fraction[1]);
+  const denominator = Number(fraction[2]);
+  return denominator > 0 ? score : Number.NaN;
 }
 
 function findHeaderIndex(headers: unknown[], accepted: Set<string>): number {
@@ -88,10 +99,10 @@ function parseTable(rows: unknown[][]): TeacherAssessmentGradeRow[] {
           ? (nameParts[nameParts.length - 1] ?? "")
           : "";
     const className = cellText(row[classIndex]);
-    const rawScore = cellText(row[scoreIndex]).replace(/,/g, ".");
+    const rawScore = cellText(row[scoreIndex]);
     if (!firstName && !lastName && !className && !rawScore) return [];
 
-    const score = Number(rawScore);
+    const score = parseScore(rawScore);
     const rowNumber = headerIndex + index + 2;
     if (
       !firstName ||
